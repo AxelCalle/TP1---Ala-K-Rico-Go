@@ -234,7 +234,8 @@ router.post('/change-password', verificarToken, async (req, res) => {
 // piloto de la tesis con datos controlados.
 // ---------------------------------------------------------------------------
 router.post('/reset-password', async (req, res) => {
-  if (process.env.NODE_ENV === 'production' && process.env.PILOTO_RESET !== 'true') {
+  // Activo en el piloto; se apaga con PILOTO_RESET=false en el App Service
+  if (String(process.env.PILOTO_RESET ?? '').trim().toLowerCase() === 'false') {
     return res.status(403).json({ error: 'Función no disponible.' });
   }
 

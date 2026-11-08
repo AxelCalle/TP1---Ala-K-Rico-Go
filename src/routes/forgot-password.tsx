@@ -3,7 +3,19 @@ import { useState, type FormEvent } from "react";
 import { KeyRound, MailCheck } from "lucide-react";
 import { inputCls, ErrorMsg, TogglePass } from "@/components/FormBits";
 import { LogoIcon } from "../components/Logo";
-import { api } from "@/lib/api";
+import { api, ErrorApi, ErrorRed } from "@/lib/api";
+import { correoValido, errorCorreo } from "@/lib/validacion";
+
+/** Mensaje legible para el error devuelto por el servidor al cambiar la contraseña. */
+function mensajeError(err: unknown): string {
+  if (err instanceof ErrorRed) return "No se pudo conectar con el servidor. Revisa tu conexión.";
+  if (err instanceof ErrorApi) {
+    if (err.status === 403)
+      return "La recuperación de contraseña no está disponible en este momento.";
+    if (err.status === 400 && err.codigo && err.codigo !== "error_desconocido") return err.codigo;
+  }
+  return "Ocurrió un error. Intenta nuevamente.";
+}
 
 export const Route = createFileRoute("/forgot-password")({
   head: () => ({
@@ -26,8 +38,8 @@ function ForgotPasswordPage() {
   function handleEmailSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    if (!email.includes("@")) {
-      setError("Ingresa un correo electrónico válido.");
+    if (!correoValido(email)) {
+      setError(errorCorreo(email));
       return;
     }
     setPaso("nueva-clave");
@@ -48,8 +60,8 @@ function ForgotPasswordPage() {
     try {
       await api.resetPassword(email.trim(), password);
       setPaso("exito");
-    } catch {
-      setError("Ocurrió un error. Intenta nuevamente.");
+    } catch (err) {
+      setError(mensajeError(err));
     }
   }
 

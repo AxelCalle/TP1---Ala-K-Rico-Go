@@ -131,7 +131,7 @@ export function MapaSelectorUbicacion({
         /* el mapa puede haberse desmontado */
       }
     },
-    [geocodInverso, onSeleccion],
+    [geocodInverso, onSeleccion, sinCobertura],
   );
 
   // ── Montar el mapa (solo una vez) ────────────────────────────────────────────
