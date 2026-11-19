@@ -295,6 +295,15 @@ function PaginaRepartidor() {
         <section aria-labelledby="titulo-ruta" className="space-y-3">
           {tspResult ? (
             <>
+              {/* El navegador congela la página con la pantalla apagada: solo la app sigue enviando */}
+              <p
+                role="note"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+              >
+                <strong>Mantén esta página abierta y la pantalla encendida</strong> mientras
+                repartes: el navegador deja de enviar tu ubicación si apagas la pantalla o cambias
+                de app. Para que el restaurante te siga con la pantalla apagada, usa la app AntEats.
+              </p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
                   id="titulo-ruta"

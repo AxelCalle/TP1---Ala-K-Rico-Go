@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 
+import { TILE_OPCIONES, TILE_URL } from "@/lib/mapa";
 import { useNegocio } from "@/lib/negocio";
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -159,14 +160,7 @@ export function MapaSelectorUbicacion({
 
       mapaRef.current = mapa;
 
-      L.tileLayer(
-        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-        {
-          attribution:
-            'Tiles &copy; <a href="https://www.esri.com">Esri</a> &mdash; Source: Esri, HERE, Garmin, © OpenStreetMap contributors',
-          maxZoom: 19,
-        },
-      ).addTo(mapa);
+      L.tileLayer(TILE_URL, TILE_OPCIONES).addTo(mapa);
 
       // Zona de cobertura configurada por el admin
       const n = negocioRef.current;

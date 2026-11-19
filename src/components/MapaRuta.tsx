@@ -1,7 +1,7 @@
 /**
  * Mapa de ruta con Leaflet + OpenStreetMap.
  * Geocodificación: Nominatim → Photon (Komoot) con simplificación progresiva.
- * Routing:        OSRM public API (ruta real por calles).
+ * Routing:        backend /api/rutas (Mapbox con tráfico real; OSRM de respaldo).
  * MapaRutaMulti:  avatar animado del repartidor + navegación tipo app
  *                 (maniobras con icono, bottom sheet en móvil, panel en desktop).
  */
@@ -33,6 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { factorTrafico } from "@/lib/aco";
+import { pedirRuta } from "@/lib/rutas";
 import {
   PRECISION_LIMITADA_M,
   PRECISION_UTIL_M,
@@ -44,12 +45,12 @@ import {
   type LecturaGps,
   type SeguidorGps,
 } from "@/lib/gps";
+import { TILE_OPCIONES, TILE_URL } from "@/lib/mapa";
 
 // ─── Servicios externos ────────────────────────────────────────────────────────
 
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const PHOTON = "https://photon.komoot.io/api";
-const OSRM = "https://router.project-osrm.org/route/v1/driving";
 
 /** Coordenadas de respaldo para San Martín de Porres cuando todo el geocoding falla */
 const SMP_FALLBACK: [number, number] = [-12.026, -77.058];
@@ -163,14 +164,11 @@ function buildQueriesPhoton(raw: string): string[] {
   return queries;
 }
 
-/** Ruta real por calles entre dos puntos usando OSRM. */
+/** Ruta real por calles entre dos puntos (backend: Mapbox con tráfico u OSRM). */
 async function obtenerRuta(a: Coords, b: Coords): Promise<Coords[]> {
   try {
-    const url = `${OSRM}/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (data.code !== "Ok") return [];
+    const data = await pedirRuta([a, b], false);
+    if (!data) return [];
     return data.routes[0].geometry.coordinates.map(
       ([lng, lat]: [number, number]) => [lat, lng] as Coords,
     );
@@ -200,18 +198,13 @@ const VARIANTE_TEXTO: Record<Variante, string> = {
   dest: "Destino final",
 };
 
-const TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
-const TILE_ATTRIBUTION =
-  'Tiles &copy; <a href="https://www.esri.com">Esri</a> &mdash; Source: Esri, HERE, Garmin, © OpenStreetMap contributors';
-
 /** Crea el mapa base sin el control de zoom nativo (se usan controles táctiles propios). */
 function crearMapaBase(L: any, el: HTMLElement, centro: Coords, conAtribucion = true) {
   const mapa = L.map(el, { zoomControl: false, attributionControl: conAtribucion }).setView(
     centro,
     13,
   );
-  L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 19 }).addTo(mapa);
+  L.tileLayer(TILE_URL, TILE_OPCIONES).addTo(mapa);
   return mapa;
 }
 
@@ -606,7 +599,7 @@ interface RutaCalculada {
   /** índice en `stops` de la primera parada de esta ruta (1, o más tras recalcular) */
   paradaInicial: number;
   distancia: number;
-  /** segundos: tiempo de OSRM (sin tráfico) por el factor de tráfico de la franja */
+  /** segundos: con tráfico real (Mapbox) o tiempo de OSRM por el factor de la franja */
   duracion: number;
 }
 
@@ -620,12 +613,8 @@ async function obtenerRutaMulti(
 ): Promise<RutaCalculada | null> {
   if (coords.length < 2) return null;
   try {
-    const waypoints = coords.map(([lat, lng]) => `${lng},${lat}`).join(";");
-    const url = `${OSRM}/${waypoints}?overview=full&geometries=geojson&steps=true&annotations=false`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.code !== "Ok") return null;
+    const data = await pedirRuta(coords);
+    if (!data) return null;
 
     const ruta = data.routes[0];
     const puntos: Coords[] = ruta.geometry.coordinates.map(
@@ -686,8 +675,8 @@ async function obtenerRutaMulti(
       llegadaParada,
       paradaInicial,
       distancia: ruta.distance ?? acum[acum.length - 1],
-      // OSRM no informa tráfico: la única fuente es la heurística por franja (HU016)
-      duracion: (ruta.duration ?? 0) * factorTrafico(),
+      // Mapbox ya incluye el tráfico real; OSRM no, y se usa la heurística por franja (HU016)
+      duracion: data.conTrafico ? (ruta.duration ?? 0) : (ruta.duration ?? 0) * factorTrafico(),
     };
   } catch {
     return null;

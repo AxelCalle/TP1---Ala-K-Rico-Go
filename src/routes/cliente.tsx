@@ -35,7 +35,7 @@ import { MapaRuta } from "@/components/MapaRuta";
 import { MapaSelectorUbicacion } from "@/components/MapaSelectorUbicacion";
 import { useNegocio } from "@/lib/negocio";
 import { geocodificarDireccion } from "@/lib/geo";
-import { api, ErrorApi } from "@/lib/api";
+import { api, ErrorApi, ErrorRed } from "@/lib/api";
 
 export const Route = createFileRoute("/cliente")({
   head: () => ({
@@ -1590,7 +1590,156 @@ function TabPerfil({ customerId: _customerId }: { customerId: string }) {
           </div>
         </form>
       </div>
+
+      <EliminarCuenta />
     </div>
+  );
+}
+
+/**
+ * Eliminación de la cuenta del cliente (DELETE /api/auth/cuenta): mismos textos
+ * y reglas que las apps. El backend anonimiza nombre, email, DNI, teléfono,
+ * contraseña, notificaciones y direcciones; cancela los pedidos sin asignar y
+ * desactiva la cuenta. Pide la contraseña y una confirmación final.
+ */
+function EliminarCuenta() {
+  const navigate = useNavigate();
+  const [paso, setPaso] = useState<"cerrado" | "password" | "confirmar">("cerrado");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [eliminando, setEliminando] = useState(false);
+
+  function cancelar() {
+    setPaso("cerrado");
+    setPassword("");
+    setError("");
+  }
+
+  async function eliminar() {
+    setEliminando(true);
+    setError("");
+    try {
+      await api.eliminarCuenta(password);
+      store.logout();
+      navigate({ to: "/" });
+    } catch (err) {
+      setPaso("password");
+      setError(
+        err instanceof ErrorRed
+          ? "No se pudo conectar con el servidor. Revisa tu conexión."
+          : err instanceof ErrorApi && err.status === 401
+            ? "Contraseña incorrecta."
+            : err instanceof ErrorApi && (err.status === 409 || err.status === 400)
+              ? err.codigo
+              : "No se pudo eliminar la cuenta. Intenta de nuevo.",
+      );
+    } finally {
+      setEliminando(false);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="titulo-eliminar-cuenta"
+      className="rounded-xl border border-destructive/40 bg-card p-4 sm:p-6"
+    >
+      <h2 id="titulo-eliminar-cuenta" className="text-base font-semibold">
+        Eliminar mi cuenta
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Se eliminarán tus datos personales (nombre, email, DNI, teléfono, direcciones y
+        notificaciones) y no podrás volver a ingresar con esta cuenta. Los pedidos sin asignar se
+        cancelarán. Si tienes un pedido en reparto, espera a que se entregue.
+      </p>
+
+      {paso === "cerrado" && (
+        <button
+          type="button"
+          onClick={() => setPaso("password")}
+          className="mt-4 min-h-11 w-full rounded-md border border-destructive px-5 py-2.5 text-sm font-semibold text-destructive transition hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto"
+        >
+          Eliminar mi cuenta
+        </button>
+      )}
+
+      {paso === "password" && (
+        <form
+          className="mt-4 space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!password) return setError("Ingresa tu contraseña para confirmar.");
+            setError("");
+            setPaso("confirmar");
+          }}
+        >
+          <div className="space-y-1.5">
+            <label htmlFor="pass-eliminar" className="text-sm font-medium">
+              Contraseña actual
+            </label>
+            <input
+              id="pass-eliminar"
+              type="password"
+              autoComplete="current-password"
+              maxLength={120}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={clsInput}
+              placeholder="••••••••"
+            />
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={cancelar}
+              className="min-h-11 rounded-md border border-border px-5 py-2.5 text-sm font-medium hover:bg-secondary"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-11 rounded-md bg-destructive px-5 py-2.5 text-sm font-semibold text-destructive-foreground hover:brightness-105"
+            >
+              Continuar
+            </button>
+          </div>
+        </form>
+      )}
+
+      {paso === "confirmar" && (
+        <div
+          role="alertdialog"
+          aria-labelledby="titulo-confirmar-eliminar"
+          className="mt-4 space-y-3"
+        >
+          <p id="titulo-confirmar-eliminar" className="text-sm font-semibold text-destructive">
+            ¿Eliminar tu cuenta definitivamente? Esta acción no se puede deshacer.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={cancelar}
+              disabled={eliminando}
+              className="min-h-11 rounded-md border border-border px-5 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-60"
+            >
+              No, conservar mi cuenta
+            </button>
+            <button
+              type="button"
+              onClick={eliminar}
+              disabled={eliminando}
+              className="min-h-11 rounded-md bg-destructive px-5 py-2.5 text-sm font-semibold text-destructive-foreground hover:brightness-105 disabled:opacity-60"
+            >
+              {eliminando ? "Eliminando…" : "Sí, eliminar definitivamente"}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

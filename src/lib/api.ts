@@ -110,6 +110,19 @@ export type RecorridoApi = {
   }[];
 };
 
+/** Trayecto GPS hecho para entregar un pedido (GET /api/pedidos/:id/recorrido). */
+export type RecorridoPedidoApi = RecorridoApi & {
+  pedido: {
+    Id_Pedido: number;
+    Estado: PedidoApi["Estado"];
+    Id_Repartidor: number | null;
+    Asignacion_Pedido: string | null;
+    Entrega_Pedido: string | null;
+    Nombre_Repartidor: string | null;
+    Apellido_Repartidor: string | null;
+  };
+};
+
 export type RepartidorApi = {
   Id_Usuario: number;
   Nombre_Usuario: string;
@@ -319,12 +332,17 @@ async function solicitar<T>(ruta: string, opciones: RequestInit = {}): Promise<T
   const datos = await res.json().catch(() => ({ error: "respuesta_invalida" }));
 
   if (res.status === 401) {
-    const teníaToken = api.obtenerToken() !== null;
-    api.limpiarToken();
-    // En /api/auth (login) el 401 son credenciales incorrectas: no se recarga la página
-    const esAuth = ruta.startsWith("/api/auth/");
-    if (teníaToken && !esAuth && typeof window !== "undefined") window.location.href = "/login";
-    throw new ErrorApi(401, "sesion_expirada", datos as Record<string, unknown>);
+    const error = (datos as { error?: string }).error;
+    // Solo es sesión vencida si el middleware rechazó el token. Los demás 401 son
+    // credenciales incorrectas (login, contraseña actual al cambiarla o al eliminar
+    // la cuenta): se informan sin cerrar la sesión.
+    if (error === "Token no proporcionado." || error === "Token inválido o expirado.") {
+      const teníaToken = api.obtenerToken() !== null;
+      api.limpiarToken();
+      if (teníaToken && typeof window !== "undefined") window.location.href = "/login";
+      throw new ErrorApi(401, "sesion_expirada", datos as Record<string, unknown>);
+    }
+    throw new ErrorApi(401, error ?? "no_autorizado", datos as Record<string, unknown>);
   }
 
   if (!res.ok) {
@@ -398,6 +416,15 @@ export const api = {
     });
   },
 
+  /** Elimina (anonimiza) la cuenta del cliente. Pide la contraseña actual. */
+  async eliminarCuenta(password: string): Promise<{ ok: boolean }> {
+    return solicitar<{ ok: boolean }>("/api/auth/cuenta", {
+      method: "DELETE",
+      headers: cabeceraAuth(),
+      body: JSON.stringify({ password }),
+    });
+  },
+
   async resetPassword(email: string, passwordNuevo: string): Promise<{ ok: boolean }> {
     return solicitar<{ ok: boolean }>("/api/auth/reset-password", {
       method: "POST",
@@ -446,6 +473,13 @@ export const api = {
 
   async obtenerPedido(id: number): Promise<PedidoApi> {
     return solicitar<PedidoApi>(`/api/pedidos/${id}`, { headers: cabeceraAuth() });
+  },
+
+  /** Trayecto GPS real hecho para entregar este pedido (admin o su repartidor). */
+  async obtenerRecorridoPedido(id: number): Promise<RecorridoPedidoApi> {
+    return solicitar<RecorridoPedidoApi>(`/api/pedidos/${id}/recorrido`, {
+      headers: cabeceraAuth(),
+    });
   },
 
   async crearPedido(datos: {
@@ -687,6 +721,14 @@ export const api = {
       headers: cabeceraAuth(),
       body: JSON.stringify(config),
     });
+  },
+
+  // ── Rutas por calles (Mapbox con tráfico u OSRM, según el backend) ─────────
+  async rutaPorCalles(puntos: string): Promise<import("./rutas").RespuestaRuta> {
+    return solicitar<import("./rutas").RespuestaRuta>(
+      `/api/rutas?puntos=${encodeURIComponent(puntos)}`,
+      { headers: cabeceraAuth() },
+    );
   },
 
   // ── Configuración del negocio (ubicación del local, cobertura) ────────────
