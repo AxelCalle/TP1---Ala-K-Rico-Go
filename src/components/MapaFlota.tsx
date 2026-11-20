@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RepartidorApi } from "@/lib/api";
 import type { Coords } from "@/lib/gps";
-import { TILE_OPCIONES, TILE_URL } from "@/lib/mapa";
+import { agregarCapaBase } from "@/lib/mapa";
 import { estadoSenal, haceCuanto } from "@/lib/vivo";
 
 const COLOR = { vivo: "#2563eb", reciente: "#d97706", sin_senal: "#6b7280" } as const;
@@ -65,7 +65,7 @@ export function MapaFlota({
       const L = (await import("leaflet")).default;
       if (!activo || !contenedorRef.current) return;
       const mapa = L.map(contenedorRef.current).setView(localRef.current, 13);
-      L.tileLayer(TILE_URL, TILE_OPCIONES).addTo(mapa);
+      agregarCapaBase(L, mapa);
       const capa = L.layerGroup().addTo(mapa);
       mapaRef.current = { L, mapa, capa, encuadrado: false };
       observador = new ResizeObserver(() => {

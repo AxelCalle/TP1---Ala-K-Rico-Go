@@ -1,8 +1,8 @@
 /**
  * Ruta por calles entre puntos [lat, lng] en orden de visita.
  *
- * Se pide al backend (GET /api/rutas), que usa Mapbox con tráfico real cuando
- * tiene MAPBOX_TOKEN y OSRM si no. Si el backend no responde, se pide directo
+ * Se pide al backend (GET /api/rutas), que usa Google Routes con tráfico real cuando
+ * tiene GOOGLE_MAPS_API_KEY y OSRM si no. Si el backend no responde, se pide directo
  * al OSRM público, como antes, para que la navegación no se quede sin ruta.
  * La respuesta tiene la forma de OSRM (routes[0].geometry/legs/steps).
  */
@@ -12,9 +12,9 @@ const OSRM = "https://router.project-osrm.org/route/v1/driving";
 
 export type RespuestaRuta = {
   code: string;
-  /** true: la duración ya incluye el tráfico (Mapbox); false: OSRM sin tráfico */
+  /** true: la duración ya incluye el tráfico (Google); false: OSRM sin tráfico */
   conTrafico?: boolean;
-  fuente?: "mapbox" | "osrm";
+  fuente?: "google" | "osrm";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   routes: any[];
 };

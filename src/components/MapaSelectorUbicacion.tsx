@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 
-import { TILE_OPCIONES, TILE_URL } from "@/lib/mapa";
+import { agregarCapaBase } from "@/lib/mapa";
 import { useNegocio } from "@/lib/negocio";
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -160,7 +160,7 @@ export function MapaSelectorUbicacion({
 
       mapaRef.current = mapa;
 
-      L.tileLayer(TILE_URL, TILE_OPCIONES).addTo(mapa);
+      agregarCapaBase(L, mapa);
 
       // Zona de cobertura configurada por el admin
       const n = negocioRef.current;

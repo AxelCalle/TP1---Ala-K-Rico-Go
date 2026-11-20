@@ -1,14 +1,14 @@
-// Ruta por calles entre paradas. Con MAPBOX_TOKEN usa Mapbox Directions con
-// tráfico actual e histórico (perfil driving-traffic); sin token, o si Mapbox
-// falla, usa el OSRM público de siempre. La clave vive solo en el servidor.
+// Ruta por calles entre paradas. Con GOOGLE_MAPS_API_KEY usa Google Routes API
+// con tráfico en tiempo real (routingPreference TRAFFIC_AWARE); sin clave, o si
+// Google falla, usa el OSRM público. La clave vive solo en el servidor.
 //
 // La respuesta se normaliza al formato de OSRM que ya leen la web y las apps
 // (geometry.coordinates [lng, lat], legs[].steps[].maneuver), más:
-//   fuente: 'mapbox' | 'osrm'   conTrafico: la duración ya incluye el tráfico
+//   fuente: 'google' | 'osrm'   conTrafico: la duración ya incluye el tráfico
 
-const MAPBOX = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic';
-const OSRM = 'https://router.project-osrm.org/route/v1/driving';
-export const MAX_PUNTOS = 25; // límite de Mapbox por solicitud
+const GOOGLE = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const OSRM = "https://router.project-osrm.org/route/v1/driving";
+export const MAX_PUNTOS = 25; // origen + destino + hasta 23 paradas intermedias
 const TIMEOUT_MS = 10_000;
 const CACHE_MS = 60_000; // el tráfico cambia: rutas iguales se reutilizan solo 1 min
 const CACHE_MAX = 200;
@@ -16,24 +16,29 @@ const cache = new Map(); // clave → { t, datos }
 
 /** "lng,lat;lng,lat;…" → [[lng, lat], …] o { error }. */
 export function parsearPuntos(texto) {
-  if (typeof texto !== 'string' || !texto.trim()) return { error: 'Faltan las coordenadas.' };
-  const puntos = texto.split(';').map((p) => p.split(',').map(Number));
-  if (puntos.length < 2) return { error: 'Se necesitan al menos 2 puntos.' };
+  if (typeof texto !== "string" || !texto.trim()) return { error: "Faltan las coordenadas." };
+  const puntos = texto.split(";").map((p) => p.split(",").map(Number));
+  if (puntos.length < 2) return { error: "Se necesitan al menos 2 puntos." };
   if (puntos.length > MAX_PUNTOS) return { error: `Máximo ${MAX_PUNTOS} puntos por ruta.` };
   for (const p of puntos) {
-    if (p.length !== 2 || !p.every(Number.isFinite) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90) {
-      return { error: 'Coordenadas inválidas (formato lng,lat;lng,lat).' };
+    if (
+      p.length !== 2 ||
+      !p.every(Number.isFinite) ||
+      Math.abs(p[0]) > 180 ||
+      Math.abs(p[1]) > 90
+    ) {
+      return { error: "Coordenadas inválidas (formato lng,lat;lng,lat)." };
     }
   }
   // 5 decimales (~1 m): mejora la caché sin cambiar el resultado
   return { puntos: puntos.map(([lng, lat]) => [Number(lng.toFixed(5)), Number(lat.toFixed(5))]) };
 }
 
-async function pedir(url) {
+async function pedir(url, opciones = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { ...opciones, signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -41,31 +46,30 @@ async function pedir(url) {
   }
 }
 
-/** Deja solo los campos que usan los clientes, con la forma de OSRM. */
-export function normalizar(datos, fuente) {
-  if (datos?.code !== 'Ok' || !datos.routes?.length) return null;
+/** Respuesta de OSRM: deja solo los campos que usan los clientes. */
+export function normalizar(datos, fuente = "osrm") {
+  if (datos?.code !== "Ok" || !datos.routes?.length) return null;
   const r = datos.routes[0];
   return {
-    code: 'Ok',
+    code: "Ok",
     fuente,
-    conTrafico: fuente === 'mapbox',
+    conTrafico: false,
     routes: [
       {
         distance: r.distance,
         duration: r.duration,
-        geometry: { type: 'LineString', coordinates: r.geometry?.coordinates ?? [] },
+        geometry: { type: "LineString", coordinates: r.geometry?.coordinates ?? [] },
         legs: (r.legs ?? []).map((leg) => ({
           distance: leg.distance,
           duration: leg.duration,
           steps: (leg.steps ?? []).map((s) => ({
-            name: s.name ?? '',
+            name: s.name ?? "",
             distance: s.distance,
             duration: s.duration,
             maneuver: {
-              type: s.maneuver?.type ?? '',
+              type: s.maneuver?.type ?? "",
               modifier: s.maneuver?.modifier,
               location: s.maneuver?.location,
-              // Mapbox informa la salida de la rotonda en el paso; OSRM, en la maniobra
               exit: s.maneuver?.exit ?? s.exit,
             },
           })),
@@ -75,42 +79,178 @@ export function normalizar(datos, fuente) {
   };
 }
 
+// Maniobra de Google → [type, modifier] de OSRM (lo que dibuja la navegación)
+const MANIOBRAS = {
+  DEPART: ["depart"],
+  STRAIGHT: ["continue", "straight"],
+  NAME_CHANGE: ["new name", "straight"],
+  TURN_LEFT: ["turn", "left"],
+  TURN_RIGHT: ["turn", "right"],
+  TURN_SLIGHT_LEFT: ["turn", "slight left"],
+  TURN_SLIGHT_RIGHT: ["turn", "slight right"],
+  TURN_SHARP_LEFT: ["turn", "sharp left"],
+  TURN_SHARP_RIGHT: ["turn", "sharp right"],
+  UTURN_LEFT: ["turn", "uturn"],
+  UTURN_RIGHT: ["turn", "uturn"],
+  FORK_LEFT: ["fork", "slight left"],
+  FORK_RIGHT: ["fork", "slight right"],
+  RAMP_LEFT: ["off ramp", "slight left"],
+  RAMP_RIGHT: ["off ramp", "slight right"],
+  MERGE: ["merge", "straight"],
+  ROUNDABOUT_LEFT: ["roundabout", "left"],
+  ROUNDABOUT_RIGHT: ["roundabout", "right"],
+  ROUNDABOUT_CLOCKWISE: ["roundabout", "right"],
+  ROUNDABOUT_COUNTERCLOCKWISE: ["roundabout", "left"],
+  FERRY: ["notification"],
+};
+
+/** "960s" → 960 */
+const segundos = (d) => (typeof d === "string" ? Number.parseFloat(d) || 0 : 0);
+
+/** Google no da el nombre de la calle aparte: se toma de la instrucción ("… hacia Av. Perú"). */
+export function calleDeInstruccion(texto = "") {
+  const linea = String(texto).split("\n")[0];
+  // "hacia" manda ("En la rotonda, toma … hacia Av. X"); si no, la última preposición
+  const m = linea.match(/\bhacia\s+(.+)$/i) ?? linea.match(/^.*\b(?:en|por|sobre)\s+(.+)$/i);
+  return m ? m[1].trim() : "";
+}
+
+const ORDINALES = { primera: 1, segunda: 2, tercera: 3, cuarta: 4, quinta: 5 };
+
+/** "Toma la segunda salida…" / "Toma la 2.ª salida…" → 2 */
+export function salidaRotonda(texto = "") {
+  const t = String(texto).toLowerCase();
+  const num = t.match(/(\d+)\s*\.?\s*[ªaº°]?\s*salida/);
+  if (num) return Number(num[1]);
+  const ord = t.match(/(primera|segunda|tercera|cuarta|quinta)\s+salida/);
+  return ord ? ORDINALES[ord[1]] : undefined;
+}
+
+const lngLat = (loc) => (loc?.latLng ? [loc.latLng.longitude, loc.latLng.latitude] : undefined);
+
+/** Respuesta de Google Routes → forma de OSRM. */
+export function normalizarGoogle(datos) {
+  const r = datos?.routes?.[0];
+  const coords = r?.polyline?.geoJsonLinestring?.coordinates;
+  if (!r || !coords?.length) return null;
+  return {
+    code: "Ok",
+    fuente: "google",
+    conTrafico: true,
+    routes: [
+      {
+        distance: r.distanceMeters ?? 0,
+        duration: segundos(r.duration),
+        geometry: { type: "LineString", coordinates: coords },
+        legs: (r.legs ?? []).map((leg) => {
+          const pasos = (leg.steps ?? []).map((s, i) => {
+            const instr = s.navigationInstruction ?? {};
+            const [type, modifier] = MANIOBRAS[instr.maneuver] ?? [
+              i === 0 ? "depart" : "continue",
+              "straight",
+            ];
+            return {
+              name: calleDeInstruccion(instr.instructions),
+              distance: s.distanceMeters ?? 0,
+              duration: segundos(s.staticDuration),
+              maneuver: {
+                type,
+                modifier,
+                location: lngLat(s.startLocation),
+                exit: type === "roundabout" ? salidaRotonda(instr.instructions) : undefined,
+              },
+            };
+          });
+          // OSRM termina cada tramo con "arrive": la navegación lo usa para anunciar la parada
+          pasos.push({
+            name: "",
+            distance: 0,
+            duration: 0,
+            maneuver: { type: "arrive", location: lngLat(leg.endLocation) },
+          });
+          return {
+            distance: leg.distanceMeters ?? 0,
+            duration: segundos(leg.duration),
+            steps: pasos,
+          };
+        }),
+      },
+    ],
+  };
+}
+
+const CAMPOS_GOOGLE = [
+  "routes.distanceMeters",
+  "routes.duration",
+  "routes.polyline.geoJsonLinestring",
+  "routes.legs.distanceMeters",
+  "routes.legs.duration",
+  "routes.legs.endLocation",
+  "routes.legs.steps.distanceMeters",
+  "routes.legs.steps.staticDuration",
+  "routes.legs.steps.startLocation",
+  "routes.legs.steps.navigationInstruction",
+].join(",");
+
+const punto = ([lng, lat]) => ({ location: { latLng: { latitude: lat, longitude: lng } } });
+
 /**
- * Calcula la ruta. `token` es MAPBOX_TOKEN (vacío ⇒ OSRM).
+ * Calcula la ruta. `clave` es GOOGLE_MAPS_API_KEY (vacía ⇒ OSRM).
  * Devuelve la respuesta normalizada o null si ningún proveedor respondió.
  */
-export async function calcularRuta(puntos, { token = process.env.MAPBOX_TOKEN, ahora = Date.now() } = {}) {
-  const coords = puntos.map((p) => p.join(',')).join(';');
-  const clave = `${token ? 'm' : 'o'}|${coords}`;
-  const enCache = cache.get(clave);
+export async function calcularRuta(
+  puntos,
+  { clave = process.env.GOOGLE_MAPS_API_KEY, ahora = Date.now() } = {},
+) {
+  const coords = puntos.map((p) => p.join(",")).join(";");
+  const claveCache = `${clave ? "g" : "o"}|${coords}`;
+  const enCache = cache.get(claveCache);
   if (enCache && ahora - enCache.t < CACHE_MS) return enCache.datos;
 
   let datos = null;
-  if (token) {
+  if (clave) {
     try {
-      const qs = new URLSearchParams({
-        geometries: 'geojson',
-        overview: 'full',
-        steps: 'true',
-        language: 'es',
-        access_token: token,
-      });
-      datos = normalizar(await pedir(`${MAPBOX}/${coords}?${qs}`), 'mapbox');
+      const cuerpo = {
+        origin: punto(puntos[0]),
+        destination: punto(puntos.at(-1)),
+        intermediates: puntos.slice(1, -1).map(punto),
+        travelMode: "DRIVE",
+        routingPreference: "TRAFFIC_AWARE",
+        polylineQuality: "HIGH_QUALITY",
+        polylineEncoding: "GEO_JSON_LINESTRING",
+        languageCode: "es-419",
+        regionCode: "PE",
+        units: "METRIC",
+      };
+      datos = normalizarGoogle(
+        await pedir(GOOGLE, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": clave,
+            "X-Goog-FieldMask": CAMPOS_GOOGLE,
+          },
+          body: JSON.stringify(cuerpo),
+        }),
+      );
     } catch (err) {
-      // Sin exponer la URL (lleva el token)
-      console.warn('Mapbox no respondió, se usa OSRM:', err.message);
+      // Sin exponer la clave
+      console.warn("Google Routes no respondió, se usa OSRM:", err.message);
     }
   }
   if (!datos) {
     try {
-      datos = normalizar(await pedir(`${OSRM}/${coords}?overview=full&geometries=geojson&steps=true`), 'osrm');
+      datos = normalizar(
+        await pedir(`${OSRM}/${coords}?overview=full&geometries=geojson&steps=true`),
+        "osrm",
+      );
     } catch (err) {
-      console.warn('OSRM no respondió:', err.message);
+      console.warn("OSRM no respondió:", err.message);
     }
   }
   if (datos) {
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
-    cache.set(clave, { t: ahora, datos });
+    cache.set(claveCache, { t: ahora, datos });
   }
   return datos;
 }

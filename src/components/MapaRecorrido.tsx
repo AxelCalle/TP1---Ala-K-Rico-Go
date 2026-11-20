@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RecorridoApi } from "@/lib/api";
 import type { Coords } from "@/lib/gps";
 import { tramosRecorrido } from "@/lib/recorrido";
-import { TILE_OPCIONES, TILE_URL } from "@/lib/mapa";
+import { agregarCapaBase } from "@/lib/mapa";
 import { estadoSenal, haceCuanto } from "@/lib/vivo";
 
 function escaparHtml(s: string): string {
@@ -51,7 +51,7 @@ export function MapaRecorrido({
       const L = (await import("leaflet")).default;
       if (!activo || !contenedorRef.current) return;
       const mapa = L.map(contenedorRef.current).setView(centroRef.current, 14);
-      L.tileLayer(TILE_URL, TILE_OPCIONES).addTo(mapa);
+      agregarCapaBase(L, mapa);
       const capa = L.layerGroup().addTo(mapa);
       mapaRef.current = { L, mapa, capa, encuadrado: false };
       // Dentro de un diálogo el contenedor puede no tener tamaño todavía

@@ -45,7 +45,7 @@ import {
   type LecturaGps,
   type SeguidorGps,
 } from "@/lib/gps";
-import { TILE_OPCIONES, TILE_URL } from "@/lib/mapa";
+import { agregarCapaBase } from "@/lib/mapa";
 
 // ─── Servicios externos ────────────────────────────────────────────────────────
 
@@ -204,7 +204,7 @@ function crearMapaBase(L: any, el: HTMLElement, centro: Coords, conAtribucion = 
     centro,
     13,
   );
-  L.tileLayer(TILE_URL, TILE_OPCIONES).addTo(mapa);
+  agregarCapaBase(L, mapa);
   return mapa;
 }
 
@@ -675,7 +675,7 @@ async function obtenerRutaMulti(
       llegadaParada,
       paradaInicial,
       distancia: ruta.distance ?? acum[acum.length - 1],
-      // Mapbox ya incluye el tráfico real; OSRM no, y se usa la heurística por franja (HU016)
+      // Google ya incluye el tráfico real; OSRM no, y se usa la heurística por franja (HU016)
       duracion: data.conTrafico ? (ruta.duration ?? 0) : (ruta.duration ?? 0) * factorTrafico(),
     };
   } catch {
