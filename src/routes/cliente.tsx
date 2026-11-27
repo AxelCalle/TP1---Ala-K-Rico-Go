@@ -23,6 +23,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { LogoIcon } from "../components/Logo";
+import { LlavesAcceso } from "../components/LlavesAcceso";
 import {
   store,
   useStore,
@@ -1590,6 +1591,8 @@ function TabPerfil({ customerId: _customerId }: { customerId: string }) {
           </div>
         </form>
       </div>
+
+      <LlavesAcceso />
 
       <EliminarCuenta />
     </div>

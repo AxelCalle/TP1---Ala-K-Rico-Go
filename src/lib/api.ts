@@ -41,6 +41,15 @@ export type UsuarioApi = {
   idRole: number;
 };
 
+export type LlaveApi = {
+  id: number;
+  nombre: string;
+  /** true: sincronizada en iCloud / Google (sirve en los otros equipos del usuario) */
+  respaldada: boolean;
+  creacion: string;
+  ultimoUso: string | null;
+};
+
 export type RespuestaLogin = {
   token: string;
   usuario: UsuarioApi;
@@ -422,6 +431,40 @@ export const api = {
       method: "DELETE",
       headers: cabeceraAuth(),
       body: JSON.stringify({ password }),
+    });
+  },
+
+  // ── Llaves de acceso (Face ID, Touch ID, huella, Windows Hello, QR) ───────
+  async opcionesRegistroLlave(): Promise<{ opciones: unknown; desafio: string }> {
+    return solicitar("/api/auth/llaves/registro/opciones", {
+      method: "POST",
+      headers: cabeceraAuth(),
+    });
+  },
+  async verificarRegistroLlave(
+    desafio: string,
+    respuesta: unknown,
+    nombre?: string,
+  ): Promise<{ ok: boolean; id: number; nombre: string }> {
+    return solicitar("/api/auth/llaves/registro/verificar", {
+      method: "POST",
+      headers: cabeceraAuth(),
+      body: JSON.stringify({ desafio, respuesta, nombre }),
+    });
+  },
+  async misLlaves(): Promise<LlaveApi[]> {
+    return solicitar<LlaveApi[]>("/api/auth/llaves", { headers: cabeceraAuth() });
+  },
+  async eliminarLlave(id: number): Promise<{ ok: boolean }> {
+    return solicitar(`/api/auth/llaves/${id}`, { method: "DELETE", headers: cabeceraAuth() });
+  },
+  async opcionesIngresoLlave(): Promise<{ opciones: unknown; desafio: string }> {
+    return solicitar("/api/auth/llaves/ingreso/opciones", { method: "POST" });
+  },
+  async verificarIngresoLlave(desafio: string, respuesta: unknown): Promise<RespuestaLogin> {
+    return solicitar<RespuestaLogin>("/api/auth/llaves/ingreso/verificar", {
+      method: "POST",
+      body: JSON.stringify({ desafio, respuesta }),
     });
   },
 

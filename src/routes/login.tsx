@@ -1,9 +1,10 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { FormEvent, useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Fingerprint, Loader2 } from "lucide-react";
 import { LogoIcon } from "../components/Logo";
 import { store } from "@/lib/store";
-import { api, ErrorApi, ErrorRed } from "@/lib/api";
+import { api, ErrorApi, ErrorRed, type RespuestaLogin } from "@/lib/api";
+import { fueCancelado, ingresarConLlave, llavesDisponibles } from "@/lib/llaves";
 import { correoValido, errorCorreo } from "@/lib/validacion";
 import { inputCls, ErrorMsg, TogglePass } from "@/components/FormBits";
 
@@ -165,6 +166,9 @@ function FormLogin({ onCambiarModo }: { onCambiarModo: () => void }) {
   const [bloqueado, setBloqueado] = useState(false);
   const [bloqueoHasta, setBloqueoHasta] = useState(0);
   const [cargando, setCargando] = useState(false);
+  const [cargandoLlave, setCargandoLlave] = useState(false);
+  const [conLlaves, setConLlaves] = useState(false);
+  useEffect(() => setConLlaves(llavesDisponibles()), []);
 
   // Al vencer el bloqueo de 15 min se reactiva el botón sin recargar la página
   useEffect(() => {
@@ -188,6 +192,41 @@ function FormLogin({ onCambiarModo }: { onCambiarModo: () => void }) {
       `Cuenta bloqueada por demasiados intentos fallidos. ` +
         `Intenta de nuevo en ${min} minuto${min === 1 ? "" : "s"}.`,
     );
+  }
+
+  function entrar(respuesta: RespuestaLogin) {
+    api.guardarToken(respuesta.token);
+    store.setApiSession(respuesta.usuario);
+    navigate({
+      to:
+        respuesta.usuario.role === "driver"
+          ? "/driver"
+          : respuesta.usuario.role === "customer"
+            ? "/cliente"
+            : "/admin",
+    });
+  }
+
+  // Face ID / Touch ID / huella / Windows Hello, o QR con el celular en una PC
+  async function handleLlave() {
+    setError("");
+    setCargandoLlave(true);
+    try {
+      entrar(await ingresarConLlave());
+    } catch (err) {
+      if (fueCancelado(err)) return;
+      if (err instanceof ErrorApi && err.status === 401) {
+        setError("No reconocimos esa llave de acceso. Ingresa con tu contraseña.");
+      } else if (err instanceof ErrorApi && err.status === 429) {
+        setError("Demasiados intentos desde esta conexión. Intenta de nuevo en 15 minutos.");
+      } else if (err instanceof ErrorRed) {
+        setError("Sin conexión con el servidor. Verifica tu conexión e intenta de nuevo.");
+      } else {
+        setError("No se pudo ingresar con la llave de acceso. Intenta de nuevo.");
+      }
+    } finally {
+      setCargandoLlave(false);
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -377,6 +416,23 @@ function FormLogin({ onCambiarModo }: { onCambiarModo: () => void }) {
         {cargando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
         {cargando ? "Verificando…" : "Iniciar sesión"}
       </button>
+
+      {conLlaves && (
+        <button
+          type="button"
+          onClick={handleLlave}
+          disabled={cargandoLlave || cargando}
+          aria-busy={cargandoLlave}
+          className={`${btnSecondary} inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed`}
+        >
+          {cargandoLlave ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Fingerprint className="h-4 w-4" aria-hidden="true" />
+          )}
+          Ingresar con Face ID, huella o QR
+        </button>
+      )}
 
       <Divider label="¿Nuevo aquí?" />
 

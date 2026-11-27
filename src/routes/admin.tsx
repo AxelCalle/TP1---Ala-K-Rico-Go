@@ -37,6 +37,7 @@ import {
   Route as RouteIcon,
 } from "lucide-react";
 import { LogoIcon } from "../components/Logo";
+import { BotonSeguridad } from "../components/LlavesAcceso";
 import { store, useStore, SAUCES, type Sauce, type OrderStatus, type AcoConfig } from "@/lib/store";
 import { ESTADO_PEDIDO_ES } from "@/lib/constants";
 import { CLAVE_NEGOCIO, useNegocio } from "@/lib/negocio";
@@ -168,6 +169,7 @@ function PaginaAdmin() {
               <span className="hidden max-w-[16rem] truncate text-sm text-muted-foreground md:inline">
                 {session?.email ?? "invitado"}
               </span>
+              <BotonSeguridad />
               <button
                 type="button"
                 onClick={cerrarSesion}

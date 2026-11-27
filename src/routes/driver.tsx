@@ -12,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { LogoIcon } from "../components/Logo";
+import { BotonSeguridad } from "../components/LlavesAcceso";
 import { store, useStore } from "@/lib/store";
 import { ESTADO_PEDIDO_ES } from "@/lib/constants";
 import { useNegocio } from "@/lib/negocio";
@@ -248,6 +249,7 @@ function PaginaRepartidor() {
             <span className="hidden max-w-[16rem] truncate text-sm text-muted-foreground md:inline">
               {nombreRepartidor}
             </span>
+            <BotonSeguridad />
             <button
               onClick={cerrarSesion}
               aria-label="Cerrar sesión"

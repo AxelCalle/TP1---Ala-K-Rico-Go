@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 
 import authRoutes          from './routes/auth.js';
+import llavesRoutes        from './routes/llaves.js';
 import usuariosRoutes      from './routes/usuarios.js';
 import pedidosRoutes       from './routes/pedidos.js';
 import repartidoresRoutes  from './routes/repartidores.js';
@@ -123,7 +124,8 @@ app.use((req, res, next) => {
 // ---------------------------------------------------------------------------
 // El límite de intentos aplica a login, registro y contraseñas (no a /perfil)
 app.use(['/api/auth/login', '/api/auth/register', '/api/auth/reset-password',
-  '/api/auth/change-password'], limiterAuth);
+  '/api/auth/change-password', '/api/auth/llaves/ingreso', '/api/auth/llaves/registro'], limiterAuth);
+app.use('/api/auth/llaves',    llavesRoutes);
 app.use('/api/auth',           authRoutes);
 app.use('/api/usuarios',       usuariosRoutes);
 app.use('/api/pedidos',        pedidosRoutes);
