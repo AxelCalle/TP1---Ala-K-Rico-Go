@@ -10,6 +10,10 @@
 --
 -- Idempotente: se puede ejecutar varias veces. Los bloques empiezan con IF o
 -- con un comentario "-- bloque", para el troceo de run-schema.
+--
+-- ⚠ NO EJECUTAR TODAVÍA en ANTEATS_PRUEBAS ni en producción: activa el
+-- aislamiento por empresa (RLS) y el backend aún no fija SESSION_CONTEXT en
+-- cada consulta (fase 2). Si se ejecuta antes, las consultas no devuelven datos.
 -- ===========================================================================
 
 -- bloque: empresas (no lleva RLS: nombre, slug y estado son datos públicos de la marca)

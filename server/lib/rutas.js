@@ -1,12 +1,15 @@
-// Ruta por calles entre paradas. Con GOOGLE_MAPS_API_KEY usa Google Routes API
-// con tráfico en tiempo real (routingPreference TRAFFIC_AWARE); sin clave, o si
-// Google falla, usa el OSRM público. La clave vive solo en el servidor.
+// Ruta por calles entre paradas, en este orden (cada uno es respaldo del anterior):
+//   1. Google Routes API con tráfico en tiempo real   (GOOGLE_MAPS_API_KEY)
+//   2. Mapbox Directions con tráfico (driving-traffic) (MAPBOX_TOKEN)
+//   3. OSRM público, sin tráfico
+// Las claves viven solo en el servidor.
 //
 // La respuesta se normaliza al formato de OSRM que ya leen la web y las apps
 // (geometry.coordinates [lng, lat], legs[].steps[].maneuver), más:
-//   fuente: 'google' | 'osrm'   conTrafico: la duración ya incluye el tráfico
+//   fuente: 'google' | 'mapbox' | 'osrm'   conTrafico: la duración ya incluye el tráfico
 
 const GOOGLE = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const MAPBOX = "https://api.mapbox.com/directions/v5/mapbox/driving-traffic";
 const OSRM = "https://router.project-osrm.org/route/v1/driving";
 export const MAX_PUNTOS = 25; // origen + destino + hasta 23 paradas intermedias
 const TIMEOUT_MS = 10_000;
@@ -53,7 +56,7 @@ export function normalizar(datos, fuente = "osrm") {
   return {
     code: "Ok",
     fuente,
-    conTrafico: false,
+    conTrafico: fuente === "mapbox",
     routes: [
       {
         distance: r.distance,
@@ -195,15 +198,19 @@ const CAMPOS_GOOGLE = [
 const punto = ([lng, lat]) => ({ location: { latLng: { latitude: lat, longitude: lng } } });
 
 /**
- * Calcula la ruta. `clave` es GOOGLE_MAPS_API_KEY (vacía ⇒ OSRM).
+ * Calcula la ruta. `clave`: GOOGLE_MAPS_API_KEY; `token`: MAPBOX_TOKEN (vacíos ⇒ OSRM).
  * Devuelve la respuesta normalizada o null si ningún proveedor respondió.
  */
 export async function calcularRuta(
   puntos,
-  { clave = process.env.GOOGLE_MAPS_API_KEY, ahora = Date.now() } = {},
+  {
+    clave = process.env.GOOGLE_MAPS_API_KEY,
+    token = process.env.MAPBOX_TOKEN,
+    ahora = Date.now(),
+  } = {},
 ) {
   const coords = puntos.map((p) => p.join(",")).join(";");
-  const claveCache = `${clave ? "g" : "o"}|${coords}`;
+  const claveCache = `${clave ? "g" : ""}${token ? "m" : ""}o|${coords}`;
   const enCache = cache.get(claveCache);
   if (enCache && ahora - enCache.t < CACHE_MS) return enCache.datos;
 
@@ -235,7 +242,22 @@ export async function calcularRuta(
       );
     } catch (err) {
       // Sin exponer la clave
-      console.warn("Google Routes no respondió, se usa OSRM:", err.message);
+      console.warn("Google Routes no respondió, se usa el respaldo:", err.message);
+    }
+  }
+  if (!datos && token) {
+    try {
+      const qs = new URLSearchParams({
+        geometries: "geojson",
+        overview: "full",
+        steps: "true",
+        language: "es",
+        access_token: token,
+      });
+      datos = normalizar(await pedir(`${MAPBOX}/${coords}?${qs}`), "mapbox");
+    } catch (err) {
+      // Sin exponer la URL (lleva el token)
+      console.warn("Mapbox no respondió, se usa OSRM:", err.message);
     }
   }
   if (!datos) {

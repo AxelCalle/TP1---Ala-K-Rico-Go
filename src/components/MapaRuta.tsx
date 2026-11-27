@@ -675,7 +675,7 @@ async function obtenerRutaMulti(
       llegadaParada,
       paradaInicial,
       distancia: ruta.distance ?? acum[acum.length - 1],
-      // Google ya incluye el tráfico real; OSRM no, y se usa la heurística por franja (HU016)
+      // Google y Mapbox ya incluyen el tráfico real; OSRM no, y se usa la heurística por franja (HU016)
       duracion: data.conTrafico ? (ruta.duration ?? 0) : (ruta.duration ?? 0) * factorTrafico(),
     };
   } catch {

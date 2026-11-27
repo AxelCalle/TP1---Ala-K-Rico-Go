@@ -6,6 +6,7 @@ import jwt from "jsonwebtoken";
 
 process.env.JWT_SECRET = "secreto-solo-para-tests";
 delete process.env.GOOGLE_MAPS_API_KEY;
+delete process.env.MAPBOX_TOKEN;
 
 const {
   parsearPuntos,
@@ -198,6 +199,21 @@ describe("calcularRuta", () => {
     _limpiarCache();
     respuestas.push({ body: {} }, { body: RESP() });
     assert.equal((await calcularRuta(P, { clave: "k" })).fuente, "osrm");
+  });
+
+  it("orden de respaldo: Google → Mapbox (con tráfico) → OSRM", async () => {
+    respuestas.push(new Error("google caído"), { body: RESP() });
+    const r = await calcularRuta(P, { clave: "k", token: "sk.prueba" });
+    assert.equal(r.fuente, "mapbox");
+    assert.equal(r.conTrafico, true);
+    assert.ok(llamadas[1].url.includes("mapbox/driving-traffic/-76.9715,-12.1555;"));
+    assert.ok(!JSON.stringify(r).includes("sk.prueba"), "el token no viaja al cliente");
+    _limpiarCache();
+    respuestas.push({ body: RESP() });
+    assert.equal((await calcularRuta(P, { clave: "", token: "sk.prueba" })).fuente, "mapbox");
+    _limpiarCache();
+    respuestas.push(new Error("g"), new Error("m"), { body: RESP() });
+    assert.equal((await calcularRuta(P, { clave: "k", token: "sk.x" })).fuente, "osrm");
   });
 
   it("si ningún proveedor responde → null", async () => {

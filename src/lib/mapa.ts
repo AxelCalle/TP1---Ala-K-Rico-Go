@@ -7,9 +7,13 @@
  *   la web y solo a "Map Tiles API"): fondo de Google, los mismos datos que las
  *   rutas con tráfico. Google exige pedir los mosaicos con una sesión
  *   (createSession), que dura días: se crea una vez y se reutiliza.
- * - Sin clave, o si Google falla: CARTO Voyager (OpenStreetMap).
+ * - Si no, con VITE_MAPBOX_TOKEN (token PÚBLICO pk., restringido a los dominios
+ *   de la web): fondo de Mapbox, los mismos datos que las rutas de Mapbox.
+ * - Si no hay ninguno, o fallan: CARTO Voyager (OpenStreetMap).
  */
 const CLAVE_GOOGLE: string | undefined = import.meta.env.VITE_GOOGLE_MAPS_KEY || undefined;
+
+const TOKEN_MAPBOX: string | undefined = import.meta.env.VITE_MAPBOX_TOKEN || undefined;
 
 const CARTO = {
   url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
@@ -19,6 +23,20 @@ const CARTO = {
     maxZoom: 19,
   },
 };
+
+const MAPBOX = TOKEN_MAPBOX
+  ? {
+      url: `https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}@2x?access_token=${TOKEN_MAPBOX}`,
+      opciones: {
+        attribution:
+          '&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      },
+    }
+  : null;
+
+/** Respaldo cuando no hay Google: Mapbox si hay token, si no CARTO. */
+const RESPALDO = MAPBOX ?? CARTO;
 
 export type CapaBase = {
   url: string;
@@ -66,17 +84,17 @@ async function crearSesionGoogle(clave: string): Promise<string> {
   return datos.session;
 }
 
-/** Fondo a usar: Google si hay clave y responde; si no, CARTO. Se resuelve una sola vez. */
+/** Fondo a usar: Google → Mapbox → CARTO. Se resuelve una sola vez. */
 export function capaBase(): Promise<CapaBase> {
-  if (!CLAVE_GOOGLE) return Promise.resolve(CARTO);
+  if (!CLAVE_GOOGLE) return Promise.resolve(RESPALDO);
   pendiente ??= crearSesionGoogle(CLAVE_GOOGLE)
     .then((sesion): CapaBase => ({
       url: `https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${sesion}&key=${encodeURIComponent(CLAVE_GOOGLE)}`,
       opciones: { attribution: "Datos del mapa &copy; Google", maxZoom: 21 },
     }))
     .catch((err) => {
-      console.warn("Mapa de Google no disponible, se usa CARTO:", err);
-      return CARTO;
+      console.warn("Mapa de Google no disponible, se usa el respaldo:", err);
+      return RESPALDO;
     });
   return pendiente;
 }
