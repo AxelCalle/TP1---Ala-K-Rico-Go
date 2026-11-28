@@ -430,7 +430,7 @@ function FormLogin({ onCambiarModo }: { onCambiarModo: () => void }) {
           ) : (
             <Fingerprint className="h-4 w-4" aria-hidden="true" />
           )}
-          Ingresar con Face ID, huella o QR
+          Iniciar sesión con llave o QR
         </button>
       )}
 

@@ -4,6 +4,7 @@
  * botón "Seguridad" del panel del repartidor y del administrador.
  */
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Fingerprint, Loader2, ShieldCheck, Trash2, X } from "lucide-react";
 import { api, type LlaveApi } from "@/lib/api";
 import { fueCancelado, llavesDisponibles, registrarLlave } from "@/lib/llaves";
@@ -74,7 +75,7 @@ export function LlavesAcceso() {
   }
 
   return (
-    <section aria-labelledby="llaves-titulo" className="space-y-4">
+    <section aria-labelledby="llaves-titulo" className="min-w-0 space-y-4">
       <div className="flex items-center gap-2">
         <Fingerprint className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <h2 id="llaves-titulo" className="text-lg font-semibold">
@@ -103,14 +104,14 @@ export function LlavesAcceso() {
               onChange={(e) => setNombre(e.target.value)}
               maxLength={100}
               placeholder="Nombre (opcional), p. ej. Mi iPhone"
-              className="min-h-11 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-11 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             />
             <button
               type="button"
               onClick={agregar}
               disabled={trabajando}
               aria-busy={trabajando}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-accent sm:w-auto px-4 text-sm font-semibold text-accent-foreground transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               {trabajando ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -146,7 +147,7 @@ export function LlavesAcceso() {
                 <ShieldCheck className="h-5 w-5 shrink-0 text-green-600" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{l.nombre}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="break-words text-xs text-muted-foreground">
                     Creada {fecha(l.creacion)} · Último uso {fecha(l.ultimoUso)}
                     {l.respaldada ? " · Sincronizada" : ""}
                   </p>
@@ -155,7 +156,7 @@ export function LlavesAcceso() {
                   type="button"
                   onClick={() => quitar(l)}
                   aria-label={`Quitar la llave ${l.nombre}`}
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -176,7 +177,12 @@ export function BotonSeguridad() {
     if (!abierto) return;
     const alPresionar = (e: KeyboardEvent) => e.key === "Escape" && setAbierto(false);
     window.addEventListener("keydown", alPresionar);
-    return () => window.removeEventListener("keydown", alPresionar);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", alPresionar);
+      document.body.style.overflow = overflow;
+    };
   }, [abierto]);
 
   return (
@@ -190,31 +196,33 @@ export function BotonSeguridad() {
         <Fingerprint className="h-4 w-4" aria-hidden="true" />
         <span className="hidden sm:inline">Seguridad</span>
       </button>
-      {abierto && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
-          onClick={(e) => e.target === e.currentTarget && setAbierto(false)}
-        >
+      {abierto &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Seguridad"
-            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-background p-4 shadow-xl sm:rounded-2xl sm:p-6"
+            className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+            onClick={(e) => e.target === e.currentTarget && setAbierto(false)}
           >
-            <div className="mb-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setAbierto(false)}
-                aria-label="Cerrar"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Seguridad"
+              className="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:p-6"
+            >
+              <div className="-mb-12 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setAbierto(false)}
+                  aria-label="Cerrar"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <LlavesAcceso />
             </div>
-            <LlavesAcceso />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
