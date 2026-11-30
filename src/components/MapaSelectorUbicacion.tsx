@@ -5,12 +5,14 @@
  * - Pin arrastrable → actualiza al soltar
  * - Geocodificación inversa (Nominatim) para obtener la dirección legible
  * - onSeleccion(coords, direccion) se dispara cada vez que el pin cambia
+ * - buscar: texto de dirección escrito por el usuario → geocodifica y mueve el pin
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 
 import { agregarCapaBase } from "@/lib/mapa";
 import { useNegocio } from "@/lib/negocio";
+import { geocodificarDireccion } from "@/lib/geo";
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
@@ -31,6 +33,8 @@ interface Props {
   altura?: number;
   /** Selección del propio local (Admin → Mi negocio): sin círculo ni aviso de cobertura */
   sinCobertura?: boolean;
+  /** Dirección escrita por el usuario: al dejar de escribir se ubica el pin en ella */
+  buscar?: string;
 }
 
 export function MapaSelectorUbicacion({
@@ -38,6 +42,7 @@ export function MapaSelectorUbicacion({
   coordsIniciales,
   altura = 320,
   sinCobertura = false,
+  buscar,
 }: Props) {
   const negocio = useNegocio();
   // Los efectos de Leaflet se montan una vez: leen la configuración vigente desde la ref
@@ -108,12 +113,43 @@ export function MapaSelectorUbicacion({
   // Solo vale la respuesta de la última posición (si el pin se mueve rápido,
   // una respuesta antigua de Nominatim no debe pisar a la nueva)
   const consultaRef = useRef(0);
+  // Última dirección escrita por el propio pin (para no volver a buscarla)
+  const dirDesdePinRef = useRef("");
+  const onSeleccionRef = useRef(onSeleccion);
+  onSeleccionRef.current = onSeleccion;
+
+  // ── Dirección escrita → pin (geocodificación directa) ───────────────────────
+  const ultimaBuscadaRef = useRef("");
+  useEffect(() => {
+    const q = (buscar ?? "").trim();
+    if (q.length < 6 || q === dirDesdePinRef.current.trim() || q === ultimaBuscadaRef.current)
+      return;
+    const t = setTimeout(async () => {
+      ultimaBuscadaRef.current = q;
+      const consulta = ++consultaRef.current;
+      setBuscandoDir(true);
+      const c = await geocodificarDireccion(q);
+      if (!activoRef.current || consulta !== consultaRef.current) return;
+      setBuscandoDir(false);
+      const mapa = mapaRef.current;
+      const marker = marcadorRef.current;
+      if (!c || !mapa || !marker) return;
+      marker.setLatLng(c);
+      mapa.setView(c, 17);
+      setDireccionSel(q);
+      const n = negocioRef.current;
+      setFueraDeZona(!sinCobertura && haversineKm(n.lat, n.lng, c[0], c[1]) > n.radioKm);
+      onSeleccionRef.current(c, q);
+    }, 900);
+    return () => clearTimeout(t);
+  }, [buscar, sinCobertura]);
   const actualizarPosicion = useCallback(
     async (lat: number, lng: number, marker: any) => {
       const consulta = ++consultaRef.current;
       setBuscandoDir(true);
       const dir = await geocodInverso(lat, lng);
       if (!activoRef.current || consulta !== consultaRef.current) return;
+      dirDesdePinRef.current = dir;
       setBuscandoDir(false);
       setDireccionSel(dir);
       const n = negocioRef.current;
