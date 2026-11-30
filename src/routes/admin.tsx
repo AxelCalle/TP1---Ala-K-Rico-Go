@@ -1831,6 +1831,7 @@ function ConfigNegocio() {
             <p className="text-sm font-medium">Mueve el pin hasta la puerta del local</p>
             <MapaSelectorUbicacion
               sinCobertura
+              buscar={form.direccion}
               coordsIniciales={negocio.coords}
               altura={300}
               onSeleccion={(c, dir) => {
@@ -4058,19 +4059,23 @@ function DialogNuevoPedido({ onClose }: { onClose: () => void }) {
         {/* Selector de ubicación en mapa */}
         <div className="space-y-2">
           <p className="text-sm font-medium">Punto de entrega</p>
-          <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-ring/30">
             <span className="text-accent" aria-hidden="true">
               📍
             </span>
-            {coords ? (
-              <span className="min-w-0 break-words text-foreground">
-                {direccion || `${coords[0].toFixed(5)}, ${coords[1].toFixed(5)}`}
-              </span>
-            ) : (
-              <span>Toca el mapa o arrastra el pin para fijar el punto de entrega</span>
-            )}
+            <input
+              aria-label="Dirección de entrega"
+              maxLength={200}
+              value={direccion}
+              onChange={(e) => {
+                setDireccion(e.target.value);
+                setCoords(null);
+              }}
+              className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
+              placeholder="Escribe la dirección o toca el mapa"
+            />
           </div>
-          <MapaSelectorUbicacion onSeleccion={handleSeleccionMapa} altura={280} />
+          <MapaSelectorUbicacion onSeleccion={handleSeleccionMapa} buscar={direccion} altura={280} />
         </div>
 
         {error && <MensajeError>{error}</MensajeError>}

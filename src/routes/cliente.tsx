@@ -602,6 +602,7 @@ function ModalNuevoPedido({
                   </div>
                   <MapaSelectorUbicacion
                     onSeleccion={handleSeleccionMapa}
+                    buscar={direccion}
                     coordsIniciales={coordsPin ?? undefined}
                     altura={300}
                   />
