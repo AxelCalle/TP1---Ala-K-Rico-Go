@@ -272,6 +272,20 @@ export interface TSPResult {
   etaMin: number;
   /** ETA acumulado al llegar a cada parada en min. etaAcumulado[0] = 0 (depot). */
   etaAcumulado: number[];
+  /** Solo con `costos`: minutos reales (con tráfico) del orden elegido. */
+  minutos?: number;
+  /** Solo con `costos`: minutos reales del orden recibido (FIFO). */
+  minutosFifo?: number;
+}
+
+/** Opciones extra de ejecutarACO_TSP. */
+export interface TspOpciones {
+  /**
+   * Matriz n×n de tiempos de viaje reales en minutos (puede ser asimétrica),
+   * en el mismo orden que `stops`. Si viene, reemplaza a Haversine y no se
+   * aplica factorTrafico (el tráfico ya está incluido).
+   */
+  costos?: number[][];
 }
 
 /**
@@ -319,17 +333,32 @@ function valorValido(v: unknown, def: number): number {
   return Number.isFinite(n) && n >= 0 ? n : def;
 }
 
-export function ejecutarACO_TSP(stops: Stop[], config: Partial<TspParams> = {}): TSPResult | null {
+export function ejecutarACO_TSP(
+  stops: Stop[],
+  config: Partial<TspParams> = {},
+  opciones: TspOpciones = {},
+): TSPResult | null {
   if (stops.length < 2) return null;
 
   const n = stops.length;
 
   // Matriz de distancias Haversine entre todos los pares de paradas
-  const distMat: number[][] = Array.from({ length: n }, (_, i) =>
+  const kmMat: number[][] = Array.from({ length: n }, (_, i) =>
     Array.from({ length: n }, (_, j) =>
       i === j ? 0 : haversine(stops[i].lat, stops[i].lng, stops[j].lat, stops[j].lng),
     ),
   );
+  // Con tiempos reales (minutos con tráfico) el ACO minimiza tiempo, no km
+  const costos = opciones.costos;
+  const conCostos =
+    Array.isArray(costos) &&
+    costos.length === n &&
+    costos.every((fila) => Array.isArray(fila) && fila.length === n);
+  const distMat: number[][] = conCostos
+    ? costos.map((fila, i) =>
+        fila.map((v, j) => (i === j ? 0 : Number.isFinite(v) && v >= 0 ? v : 1e6)),
+      )
+    : kmMat;
 
   // Parámetros ACO — guardados por el administrador o, si faltan, los del piloto.
   // Las hormigas nunca son menos de 4 por parada para cubrir N pequeño (2–15 paradas).
@@ -411,27 +440,33 @@ export function ejecutarACO_TSP(stops: Stop[], config: Partial<TspParams> = {}):
     }
 
     // Depósito estándar (todas las hormigas) — ajustado por factor de tráfico
-    const tf = factorTrafico();
+    // (con costos reales el tráfico ya está en la matriz: tf = 1)
+    const tf = conCostos ? 1 : factorTrafico();
     for (const { tour, cost } of solutions) {
-      const deposit = Q / (cost * tf);
+      const deposit = Q / (Math.max(cost, 1e-9) * tf);
       for (let i = 0; i < tour.length - 1; i++) {
         tau[tour[i]][tour[i + 1]] = Math.max(tauMin, tau[tour[i]][tour[i + 1]] + deposit);
-        tau[tour[i + 1]][tour[i]] = Math.max(tauMin, tau[tour[i + 1]][tour[i]] + deposit);
+        // Con costos asimétricos el sentido importa: solo se refuerza el tramo recorrido
+        if (!conCostos) {
+          tau[tour[i + 1]][tour[i]] = Math.max(tauMin, tau[tour[i + 1]][tour[i]] + deposit);
+        }
       }
     }
 
     // Depósito elitista (mejor ruta global)
     if (bestTour.length > 0) {
-      const eliteDeposit = (eliteFactor * Q) / (bestCost * tf);
+      const eliteDeposit = (eliteFactor * Q) / (Math.max(bestCost, 1e-9) * tf);
       for (let i = 0; i < bestTour.length - 1; i++) {
         tau[bestTour[i]][bestTour[i + 1]] = Math.max(
           tauMin,
           tau[bestTour[i]][bestTour[i + 1]] + eliteDeposit,
         );
-        tau[bestTour[i + 1]][bestTour[i]] = Math.max(
-          tauMin,
-          tau[bestTour[i + 1]][bestTour[i]] + eliteDeposit,
-        );
+        if (!conCostos) {
+          tau[bestTour[i + 1]][bestTour[i]] = Math.max(
+            tauMin,
+            tau[bestTour[i + 1]][bestTour[i]] + eliteDeposit,
+          );
+        }
       }
     }
   }
@@ -450,6 +485,29 @@ export function ejecutarACO_TSP(stops: Stop[], config: Partial<TspParams> = {}):
 
   // Construir resultado con ETA acumulado por parada
   const orden = bestTour.map((i) => stops[i]);
+  if (conCostos) {
+    // Minutos reales: el ETA es la suma de tiempos; la distancia se sigue informando en km
+    const etaAcum: number[] = [0];
+    let cumMin = 0;
+    let km = 0;
+    let kmFifo = 0;
+    for (let i = 0; i < n - 1; i++) {
+      cumMin += distMat[bestTour[i]][bestTour[i + 1]];
+      km += kmMat[bestTour[i]][bestTour[i + 1]];
+      kmFifo += kmMat[i][i + 1];
+      etaAcum.push(Math.max(1, Math.round(cumMin)));
+    }
+    return {
+      orden,
+      distanciaKm: parseFloat(km.toFixed(1)),
+      distanciaFifoKm: parseFloat(kmFifo.toFixed(1)),
+      usaOrdenFifo,
+      etaMin: Math.max(1, Math.round(bestCost)),
+      etaAcumulado: etaAcum,
+      minutos: bestCost,
+      minutosFifo: fifoCost,
+    };
+  }
   const etaAcumulado: number[] = [0]; // depot = 0 min
   let cumKm = 0;
   for (let i = 0; i < bestTour.length - 1; i++) {

@@ -267,3 +267,7 @@ IF COL_LENGTH('AKR_ConfigNegocio', 'Telefono') IS NULL
 IF NOT EXISTS (SELECT 1 FROM AKR_ConfigNegocio WHERE Id = 1)
     INSERT INTO AKR_ConfigNegocio (Id, Nombre_Local, Direccion, Lat, Lng, Radio_Km)
     VALUES (1, N'Ala K'' Rico GO', N'Jr. Áncash 3855, San Martín de Porres 15101 Lima Perú', -12.0278455, -77.0895871, 3);
+
+-- Índice para consultar el recorrido de un pedido (GET /api/pedidos/:id/recorrido)
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AKR_Recorrido_Pedido')
+CREATE INDEX IX_AKR_Recorrido_Pedido ON AKR_Recorrido (Id_Pedido, Fecha);

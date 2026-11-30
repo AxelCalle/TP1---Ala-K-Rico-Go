@@ -34,8 +34,10 @@ import {
   Truck,
   UserCheck,
   UserX,
+  Route as RouteIcon,
 } from "lucide-react";
 import { LogoIcon } from "../components/Logo";
+import { BotonSeguridad } from "../components/LlavesAcceso";
 import { store, useStore, SAUCES, type Sauce, type OrderStatus, type AcoConfig } from "@/lib/store";
 import { ESTADO_PEDIDO_ES } from "@/lib/constants";
 import { CLAVE_NEGOCIO, useNegocio } from "@/lib/negocio";
@@ -44,6 +46,8 @@ import { correoValido, errorCorreo, TELEFONO_RE, ERROR_TELEFONO } from "@/lib/va
 import { descargarXlsx } from "@/lib/excel";
 import { MapaSelectorUbicacion } from "@/components/MapaSelectorUbicacion";
 import { MapaRecorrido } from "@/components/MapaRecorrido";
+import { MapaFlota } from "@/components/MapaFlota";
+import { estadoSenal, haceCuanto, INTERVALO_VIVO_MS } from "@/lib/vivo";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -165,6 +169,7 @@ function PaginaAdmin() {
               <span className="hidden max-w-[16rem] truncate text-sm text-muted-foreground md:inline">
                 {session?.email ?? "invitado"}
               </span>
+              <BotonSeguridad />
               <button
                 type="button"
                 onClick={cerrarSesion}
@@ -2153,6 +2158,7 @@ function SeccionPedidos() {
   const [errAccion, setErrAccion] = useState<string | null>(null);
   const [abierto, setAbierto] = useState(false);
   const [copiado, setCopiado] = useState<number | null>(null);
+  const [recorridoDe, setRecorridoDe] = useState<import("@/lib/api").PedidoApi | null>(null);
   const [filtro, setFiltro] = useState<FiltroEstado>("todos");
   const [confirm, setConfirm] = useState<{
     mensaje: string;
@@ -2566,6 +2572,16 @@ function SeccionPedidos() {
                       </>
                     )}
                   </button>
+                  {tieneRecorrido(p) && (
+                    <button
+                      type="button"
+                      onClick={() => setRecorridoDe(p)}
+                      aria-label={`Ver recorrido del pedido ${p.Id_Pedido}`}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-border px-3 py-2 text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" /> Ver recorrido
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -2698,6 +2714,16 @@ function SeccionPedidos() {
                           </>
                         )}
                       </button>
+                      {tieneRecorrido(p) && (
+                        <button
+                          type="button"
+                          onClick={() => setRecorridoDe(p)}
+                          aria-label={`Ver recorrido del pedido ${p.Id_Pedido}`}
+                          className="ml-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2.5 py-1.5 text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" /> Recorrido
+                        </button>
+                      )}
                     </Celda>
                   </tr>
                 );
@@ -2778,7 +2804,153 @@ function SeccionPedidos() {
           onCancelar={() => setConfirm(null)}
         />
       )}
+
+      {recorridoDe && (
+        <DialogRecorridoPedido pedido={recorridoDe} onClose={() => setRecorridoDe(null)} />
+      )}
     </>
+  );
+}
+
+/** Pedidos con trayecto posible: ya tienen repartidor y salieron (o están por salir). */
+function tieneRecorrido(p: import("@/lib/api").PedidoApi): boolean {
+  return !!p.Id_Repartidor && ["asignado", "en_camino", "entregado"].includes(p.Estado);
+}
+
+/**
+ * Trayecto GPS real hecho para entregar un pedido (AKR_Recorrido.Id_Pedido).
+ * Si el pedido sigue en camino, se actualiza cada 15 s y muestra dónde va el repartidor.
+ */
+function DialogRecorridoPedido({
+  pedido: p,
+  onClose,
+}: {
+  pedido: import("@/lib/api").PedidoApi;
+  onClose: () => void;
+}) {
+  const negocio = useNegocio();
+  const [datos, setDatos] = useState<import("@/lib/api").RecorridoPedidoApi | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+  const [posicion, setPosicion] = useState<{
+    coords: [number, number];
+    actualizado: string | null;
+  } | null>(null);
+  const enVivo = p.Estado === "asignado" || p.Estado === "en_camino";
+  const codigo = `AKA-${String(p.Id_Pedido).padStart(4, "0")}`;
+
+  useEffect(() => {
+    let activo = true;
+    const cargar = (primera: boolean) => {
+      api
+        .obtenerRecorridoPedido(p.Id_Pedido)
+        .then((d) => {
+          if (activo) setDatos(d);
+        })
+        .catch((e: unknown) => {
+          if (activo && primera) setError(e instanceof Error ? e.message : "No se pudo cargar.");
+        })
+        .finally(() => {
+          if (activo && primera) setCargando(false);
+        });
+      if (enVivo && p.Id_Repartidor) {
+        api
+          .obtenerUbicacion(p.Id_Repartidor)
+          .then((u) => {
+            if (activo) setPosicion({ coords: [u.Lat, u.Lng], actualizado: u.Actualizado });
+          })
+          .catch(() => {});
+      }
+    };
+    cargar(true);
+    if (!enVivo)
+      return () => {
+        activo = false;
+      };
+    const id = setInterval(() => cargar(false), INTERVALO_VIVO_MS);
+    return () => {
+      activo = false;
+      clearInterval(id);
+    };
+  }, [p.Id_Pedido, p.Id_Repartidor, enVivo]);
+
+  const res = datos?.resumen;
+  const km = res ? (res.distanciaM / 1000).toFixed(1).replace(".", ",") : "0";
+  const repartidor = datos?.pedido.Nombre_Repartidor
+    ? `${datos.pedido.Nombre_Repartidor} ${datos.pedido.Apellido_Repartidor ?? ""}`.trim()
+    : (p.Nombre_Repartidor ?? "Repartidor");
+
+  return (
+    <Overlay onClose={onClose} tituloId="dlg-recorrido-pedido" ancho="3xl">
+      <h2 id="dlg-recorrido-pedido" className="text-lg font-semibold">
+        Recorrido del pedido {codigo}
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {repartidor} · trayecto GPS real registrado hacia esta entrega (hora de Lima).
+      </p>
+      {enVivo && (
+        <p role="status" className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-60" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
+          </span>
+          <span className="font-medium">En vivo</span>
+          <span className="text-muted-foreground">
+            · última señal GPS {posicion ? haceCuanto(posicion.actualizado) : "sin datos"}
+          </span>
+        </p>
+      )}
+
+      {error && (
+        <div className="mt-4">
+          <MensajeError>{error}</MensajeError>
+        </div>
+      )}
+
+      {cargando ? (
+        <div
+          role="status"
+          className="mt-4 flex h-[360px] items-center justify-center gap-2 rounded-xl border border-border bg-muted text-sm text-muted-foreground"
+        >
+          <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> Cargando recorrido…
+        </div>
+      ) : datos ? (
+        <>
+          <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ["Distancia real", `${km} km`],
+              ["En movimiento", `${res?.duracionMin ?? 0} min`],
+              ["Salida", horaLima(res?.inicio ?? null)],
+              ["Entrega", horaLima(datos.pedido.Entrega_Pedido)],
+            ].map(([etiqueta, valor]) => (
+              <div key={etiqueta} className="rounded-lg border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+                <dd className="mt-0.5 text-base font-semibold leading-snug tabular-nums">
+                  {valor}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {datos.puntos.length === 0 && (
+            <p className="mt-3 rounded-md bg-secondary px-3 py-2 text-sm text-muted-foreground">
+              No hay posiciones GPS registradas para este pedido. Se registran mientras el
+              repartidor comparte su ubicación (app AntEats, o la web con la pantalla encendida).
+            </p>
+          )}
+          <div className="mt-3">
+            <MapaRecorrido
+              recorrido={datos}
+              centro={[p.Lat_Destino, p.Lng_Destino]}
+              posicion={enVivo ? posicion : null}
+            />
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Línea azul: recorrido real · punto verde: inicio · pin verde: entrega
+            {enVivo ? " · punto azul: dónde va ahora" : ""}.
+          </p>
+        </>
+      ) : null}
+    </Overlay>
   );
 }
 
@@ -2787,6 +2959,7 @@ function SeccionPedidos() {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function SeccionRepartidores() {
+  const negocio = useNegocio();
   const [repartidores, setRepartidores] = useState<import("@/lib/api").RepartidorApi[]>([]);
   const [cargando, setCargando] = useState(true);
   const [modalNuevo, setModalNuevo] = useState(false);
@@ -2805,10 +2978,19 @@ function SeccionRepartidores() {
   };
   useEffect(() => {
     cargar();
+    // Seguimiento en vivo: refresca las posiciones sin mostrar el indicador de carga
+    const id = setInterval(() => {
+      api
+        .listarRepartidores()
+        .then(setRepartidores)
+        .catch(() => {});
+    }, INTERVALO_VIVO_MS);
+    return () => clearInterval(id);
   }, []);
 
   const total = repartidores.length;
   const activos = repartidores.filter((r) => r.Activo_Usuario).length;
+  const enVivo = repartidores.filter((r) => estadoSenal(r.Ubicacion_Actualizado) === "vivo").length;
 
   return (
     <>
@@ -2829,6 +3011,42 @@ function SeccionRepartidores() {
           <Plus className="h-4 w-4" aria-hidden="true" /> Nuevo repartidor
         </button>
       </div>
+
+      {/* Mapa en vivo de la flota (se actualiza cada 15 s) */}
+      <section aria-labelledby="titulo-flota" className="mt-6 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="titulo-flota" className="flex items-center gap-2 text-base font-semibold">
+            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-60" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
+            </span>
+            Repartidores en vivo
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {enVivo} con señal en los últimos 2 min · se actualiza cada 15 s
+          </p>
+        </div>
+        <MapaFlota
+          repartidores={repartidores.filter((r) => r.Activo_Usuario)}
+          local={negocio.coords}
+          nombreLocal={negocio.nombre}
+          onVerRecorrido={setViendoRecorrido}
+        />
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-600" aria-hidden="true" /> En vivo (≤
+            2 min)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-600" aria-hidden="true" /> Reciente
+            (≤ 15 min)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-gray-500" aria-hidden="true" /> Sin señal
+          </span>
+          <span>Toca un repartidor para ver su recorrido de hoy.</span>
+        </p>
+      </section>
 
       {/* Vista de cards (móvil/tablet < lg) — repartidores. 1 col móvil, 2 en md */}
       <div className="mt-6 lg:hidden" aria-busy={cargando}>
@@ -3096,6 +3314,49 @@ function DialogRecorrido({
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const nombre = `${r.Nombre_Usuario} ${r.Apellido_Usuario}`.trim();
+  const esHoy = fecha === hoyLima();
+  const [posicion, setPosicion] = useState<{
+    coords: [number, number];
+    actualizado: string | null;
+  } | null>(null);
+  const [actualizadoEn, setActualizadoEn] = useState<number | null>(null);
+  const [, setReloj] = useState(0);
+
+  // Hoy: recorrido y posición actual se refrescan cada 15 s (sin el indicador de carga)
+  useEffect(() => {
+    if (!esHoy) {
+      setPosicion(null);
+      return;
+    }
+    let activo = true;
+    const refrescar = () => {
+      api
+        .obtenerRecorrido(r.Id_Usuario, fecha)
+        .then((d) => {
+          if (!activo) return;
+          setDatos(d);
+          setActualizadoEn(Date.now());
+        })
+        .catch(() => {});
+      api
+        .obtenerUbicacion(r.Id_Usuario)
+        .then((u) => {
+          if (activo) setPosicion({ coords: [u.Lat, u.Lng], actualizado: u.Actualizado });
+        })
+        .catch(() => {
+          if (activo) setPosicion(null);
+        });
+    };
+    refrescar();
+    const id = setInterval(refrescar, INTERVALO_VIVO_MS);
+    // Reloj de 5 s para que "hace X s" avance entre actualizaciones
+    const reloj = setInterval(() => setReloj((n) => n + 1), 5_000);
+    return () => {
+      activo = false;
+      clearInterval(id);
+      clearInterval(reloj);
+    };
+  }, [esHoy, r.Id_Usuario, fecha]);
 
   useEffect(() => {
     let activo = true;
@@ -3130,6 +3391,21 @@ function DialogRecorrido({
       <p className="mt-1 text-sm text-muted-foreground">
         Posiciones GPS registradas mientras usaba «Navegar con GPS» (hora de Lima).
       </p>
+      {esHoy && (
+        <p role="status" className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-60" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
+          </span>
+          <span className="font-medium">En vivo</span>
+          <span className="text-muted-foreground">
+            · última señal GPS {posicion ? haceCuanto(posicion.actualizado) : "sin datos"}
+            {actualizadoEn
+              ? ` · actualizado ${haceCuanto(new Date(actualizadoEn).toISOString())}`
+              : ""}
+          </span>
+        </p>
+      )}
 
       <label className="mt-4 block max-w-xs text-sm font-medium">
         Día
@@ -3188,7 +3464,11 @@ function DialogRecorrido({
             </p>
           )}
           <div className="mt-3">
-            <MapaRecorrido recorrido={datos} centro={negocio.coords} />
+            <MapaRecorrido
+              recorrido={datos}
+              centro={negocio.coords}
+              posicion={esHoy ? posicion : null}
+            />
           </div>
           <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">

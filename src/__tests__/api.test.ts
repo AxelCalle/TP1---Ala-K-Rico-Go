@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { ErrorApi, ErrorRed } from "../lib/api";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { api, ErrorApi, ErrorRed } from "../lib/api";
 
 // ─── ErrorApi ────────────────────────────────────────────────────────────────
 
@@ -101,5 +101,52 @@ describe("lógica de localStorage mock (simulación de browser)", () => {
 
   it("getItem devuelve null para clave inexistente", () => {
     expect(ls.getItem(CLAVE)).toBeNull();
+  });
+});
+
+describe("respuesta 401 del servidor", () => {
+  const almacen: Record<string, string> = {};
+  function preparar(cuerpo: Record<string, unknown>) {
+    Object.assign(globalThis, {
+      window: { location: { href: "" } },
+      localStorage: {
+        getItem: (k: string) => almacen[k] ?? null,
+        setItem: (k: string, v: string) => (almacen[k] = v),
+        removeItem: (k: string) => delete almacen[k],
+      },
+    });
+    almacen["akr-jwt-token"] = "token-vigente";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ status: 401, ok: false, json: async () => cuerpo }),
+    );
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("contraseña incorrecta: informa el código y NO cierra la sesión", async () => {
+    preparar({ error: "password_incorrecto" });
+    const e = await api.cambiarPassword("mala", "nueva-12345").catch((x) => x);
+    expect(e).toBeInstanceOf(ErrorApi);
+    expect(e.codigo).toBe("password_incorrecto");
+    expect(almacen["akr-jwt-token"]).toBe("token-vigente");
+  });
+
+  it("login fallido conserva los datos (intentos restantes)", async () => {
+    preparar({ error: "invalid", intentosRestantes: 3 });
+    const e = await api.login("a@b.pe", "x").catch((x) => x);
+    expect(e.codigo).toBe("invalid");
+    expect(e.datos.intentosRestantes).toBe(3);
+  });
+
+  it("token vencido: cierra la sesión y lleva al login", async () => {
+    preparar({ error: "Token inválido o expirado." });
+    const e = await api.listarPedidos().catch((x) => x);
+    expect(e.codigo).toBe("sesion_expirada");
+    expect(almacen["akr-jwt-token"]).toBeUndefined();
+    expect(
+      (globalThis as unknown as { window: { location: { href: string } } }).window.location.href,
+    ).toBe("/login");
   });
 });

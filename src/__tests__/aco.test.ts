@@ -34,3 +34,49 @@ describe("ejecutarACO_TSP — garantía ACO ≤ FIFO (CP068)", () => {
     expect(r.orden.map((s) => s.id)).toEqual(stops.map((s) => s.id));
   });
 });
+
+describe("ejecutarACO_TSP — con tiempos reales (costos en minutos)", () => {
+  // Cuatro puntos casi juntos: por Haversine da igual el orden; los costos mandan
+  const stops = [
+    depot,
+    p("a", -12.028, -77.0897),
+    p("b", -12.0281, -77.0898),
+    p("c", -12.0282, -77.0899),
+  ];
+
+  it("sigue la matriz de tiempos (asimétrica) y no la distancia", () => {
+    // Orden recibido 0→a→b→c cuesta 30+30+30 = 90; el mejor es 0→c→b→a = 1+1+1 = 3
+    const M = 30;
+    const costos = [
+      [0, M, M, 1],
+      [M, 0, M, M],
+      [M, 1, 0, M],
+      [M, M, 1, 0],
+    ];
+    const r = ejecutarACO_TSP(stops, {}, { costos })!;
+    expect(r.orden.map((s) => s.id)).toEqual(["depot", "c", "b", "a"]);
+    expect(r.usaOrdenFifo).toBe(false);
+    expect(r.minutos).toBe(3);
+    expect(r.minutosFifo).toBe(90);
+    expect(r.etaMin).toBe(3);
+    expect(r.etaAcumulado).toEqual([0, 1, 2, 3]);
+  });
+
+  it("usa el orden recibido si ya es el mejor y acumula los minutos reales", () => {
+    const costos = [
+      [0, 5, 50, 50],
+      [50, 0, 7, 50],
+      [50, 50, 0, 4],
+      [50, 50, 50, 0],
+    ];
+    const r = ejecutarACO_TSP(stops, {}, { costos })!;
+    expect(r.orden.map((s) => s.id)).toEqual(["depot", "a", "b", "c"]);
+    expect(r.etaAcumulado).toEqual([0, 5, 12, 16]);
+    expect(r.minutos).toBe(16);
+  });
+
+  it("ignora una matriz de tamaño incorrecto (vuelve a Haversine)", () => {
+    const r = ejecutarACO_TSP(stops, {}, { costos: [[0]] })!;
+    expect(r.minutos).toBeUndefined();
+  });
+});

@@ -2,12 +2,12 @@
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { getPool, sql } from '../db.js';
 import { verificarToken } from '../middleware/verificarToken.js';
 import { registrarAuditoria } from '../middleware/auditoria.js';
 import { estadoBloqueo } from '../lib/bloqueo.js';
 import { correoValido } from '../lib/validacion.js';
+import { emitirSesion } from '../lib/sesion.js';
 
 const router = Router();
 
@@ -82,43 +82,12 @@ router.post('/login', async (req, res) => {
     const passwordValida = await bcrypt.compare(password, usuario.Contraseña_Usuario);
     if (!passwordValida) return fallo(pool, usuario.Id_Usuario, 'Contraseña incorrecta');
 
-    // Mapear rol a clave interna
-    const nombreRol = (usuario.Nombre_Role || '').toLowerCase();
-    let role;
-    if (nombreRol.includes('admin')) {
-      role = 'admin';
-    } else if (nombreRol.includes('repartidor')) {
-      role = 'driver';
-    } else {
-      role = 'customer';
-    }
-
-    // Generar JWT
-    const payload = {
-      id: usuario.Id_Usuario,
-      email: usuario.Email_Usuario,
-      role,
-      idRole: usuario.Id_Roles,
-      nombre: usuario.Nombre_Usuario,
-      apellido: usuario.Apellido_Usuario,
-    };
-
-    const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '8h' });
+    const sesion = emitirSesion(usuario, 'password');
 
     await registrarAuditoria(pool, usuario.Id_Usuario, email, 'login_exitoso',
-      `Rol: ${role}`, req);
+      `Rol: ${sesion.usuario.role}`, req);
 
-    return res.status(200).json({
-      token,
-      usuario: {
-        id: usuario.Id_Usuario,
-        nombre: usuario.Nombre_Usuario,
-        apellido: usuario.Apellido_Usuario,
-        email: usuario.Email_Usuario,
-        role,
-        idRole: usuario.Id_Roles,
-      },
-    });
+    return res.status(200).json(sesion);
   } catch (err) {
     console.error('Error en /login:', err.message);
     return res.status(500).json({ error: 'Error interno del servidor.' });

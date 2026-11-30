@@ -8,6 +8,7 @@ import { validarTransicion } from '../lib/pedidos.js';
 const router = Router();
 
 import { obtenerNegocio } from '../lib/negocio.js';
+import { resumirRecorrido } from '../lib/recorrido.js';
 
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
@@ -170,6 +171,66 @@ router.get('/:id', async (req, res) => {
     return res.json(pedido);
   } catch (err) {
     console.error('GET /pedidos/:id:', err.message);
+    return res.status(500).json({ error: 'Error interno.' });
+  }
+});
+
+// GET /api/pedidos/:id/recorrido — trayecto GPS real hecho para entregar este pedido
+// (puntos de AKR_Recorrido con este Id_Pedido). Solo admin o el repartidor asignado.
+// Misma forma que GET /api/repartidores/:id/recorrido, más los datos del pedido.
+router.get('/:id/recorrido', async (req, res) => {
+  const idNum = parseInt(req.params.id, 10);
+  if (!idNum || isNaN(idNum) || idNum < 1) {
+    return res.status(400).json({ error: 'ID de pedido inválido.' });
+  }
+  try {
+    const pool = await getPool();
+    const ped = await pool.request()
+      .input('id', sql.Int, idNum)
+      .query(`
+        SELECT p.Id_Pedido, p.Estado, p.Id_Repartidor, p.Lat_Destino, p.Lng_Destino,
+               p.Direccion_Destino, p.Creacion_Pedido, p.Asignacion_Pedido, p.Entrega_Pedido,
+               r.Nombre_Usuario AS Nombre_Repartidor, r.Apellido_Usuario AS Apellido_Repartidor,
+               c.Nombre_Usuario AS Nombre_Cliente, c.Apellido_Usuario AS Apellido_Cliente
+        FROM AKR_Pedidos p
+        LEFT JOIN AKR_Usuarios r ON r.Id_Usuario = p.Id_Repartidor
+        LEFT JOIN AKR_Usuarios c ON c.Id_Usuario = p.Id_Cliente
+        WHERE p.Id_Pedido = @id
+      `);
+    const pedido = ped.recordset[0];
+    if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado.' });
+    if (req.usuario.role !== 'admin' && !(req.usuario.role === 'driver' && pedido.Id_Repartidor === req.usuario.id)) {
+      return res.status(403).json({ error: 'Acceso denegado.' });
+    }
+
+    const puntos = await pool.request()
+      .input('id', sql.Int, idNum)
+      .query(`
+        SELECT TOP (20000) Lat, Lng, Precision_M, Id_Pedido, Fecha
+        FROM AKR_Recorrido
+        WHERE Id_Pedido = @id
+        ORDER BY Fecha, Id_Punto
+      `);
+    const lista = puntos.recordset;
+    return res.json({
+      fecha: lista[0] ? new Date(lista[0].Fecha).toISOString().slice(0, 10) : null,
+      pedido,
+      resumen: resumirRecorrido(lista.map((p) => ({ lat: p.Lat, lng: p.Lng, fecha: p.Fecha }))),
+      puntos: lista,
+      entregas: pedido.Estado === 'entregado' && pedido.Entrega_Pedido
+        ? [{
+            Id_Pedido: pedido.Id_Pedido,
+            Lat_Destino: pedido.Lat_Destino,
+            Lng_Destino: pedido.Lng_Destino,
+            Direccion_Destino: pedido.Direccion_Destino,
+            Entrega_Pedido: pedido.Entrega_Pedido,
+            Nombre_Cliente: pedido.Nombre_Cliente,
+            Apellido_Cliente: pedido.Apellido_Cliente,
+          }]
+        : [],
+    });
+  } catch (err) {
+    console.error('GET /pedidos/:id/recorrido:', err.message);
     return res.status(500).json({ error: 'Error interno.' });
   }
 });

@@ -1,7 +1,7 @@
 /**
  * Mapa de ruta con Leaflet + OpenStreetMap.
  * Geocodificación: Nominatim → Photon (Komoot) con simplificación progresiva.
- * Routing:        OSRM public API (ruta real por calles).
+ * Routing:        backend /api/rutas (Mapbox con tráfico real; OSRM de respaldo).
  * MapaRutaMulti:  avatar animado del repartidor + navegación tipo app
  *                 (maniobras con icono, bottom sheet en móvil, panel en desktop).
  */
@@ -32,7 +32,8 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { factorTrafico } from "@/lib/aco";
+import { ejecutarACO_TSP, factorTrafico } from "@/lib/aco";
+import { pedirMatrizMinutos, pedirRuta } from "@/lib/rutas";
 import {
   PRECISION_LIMITADA_M,
   PRECISION_UTIL_M,
@@ -44,12 +45,12 @@ import {
   type LecturaGps,
   type SeguidorGps,
 } from "@/lib/gps";
+import { agregarCapaBase } from "@/lib/mapa";
 
 // ─── Servicios externos ────────────────────────────────────────────────────────
 
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const PHOTON = "https://photon.komoot.io/api";
-const OSRM = "https://router.project-osrm.org/route/v1/driving";
 
 /** Coordenadas de respaldo para San Martín de Porres cuando todo el geocoding falla */
 const SMP_FALLBACK: [number, number] = [-12.026, -77.058];
@@ -163,14 +164,11 @@ function buildQueriesPhoton(raw: string): string[] {
   return queries;
 }
 
-/** Ruta real por calles entre dos puntos usando OSRM. */
+/** Ruta real por calles entre dos puntos (backend: Mapbox con tráfico u OSRM). */
 async function obtenerRuta(a: Coords, b: Coords): Promise<Coords[]> {
   try {
-    const url = `${OSRM}/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (data.code !== "Ok") return [];
+    const data = await pedirRuta([a, b], false);
+    if (!data) return [];
     return data.routes[0].geometry.coordinates.map(
       ([lng, lat]: [number, number]) => [lat, lng] as Coords,
     );
@@ -200,18 +198,13 @@ const VARIANTE_TEXTO: Record<Variante, string> = {
   dest: "Destino final",
 };
 
-const TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
-const TILE_ATTRIBUTION =
-  'Tiles &copy; <a href="https://www.esri.com">Esri</a> &mdash; Source: Esri, HERE, Garmin, © OpenStreetMap contributors';
-
 /** Crea el mapa base sin el control de zoom nativo (se usan controles táctiles propios). */
 function crearMapaBase(L: any, el: HTMLElement, centro: Coords, conAtribucion = true) {
   const mapa = L.map(el, { zoomControl: false, attributionControl: conAtribucion }).setView(
     centro,
     13,
   );
-  L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 19 }).addTo(mapa);
+  agregarCapaBase(L, mapa);
   return mapa;
 }
 
@@ -606,7 +599,7 @@ interface RutaCalculada {
   /** índice en `stops` de la primera parada de esta ruta (1, o más tras recalcular) */
   paradaInicial: number;
   distancia: number;
-  /** segundos: tiempo de OSRM (sin tráfico) por el factor de tráfico de la franja */
+  /** segundos: con tráfico real (Mapbox) o tiempo de OSRM por el factor de la franja */
   duracion: number;
 }
 
@@ -620,12 +613,8 @@ async function obtenerRutaMulti(
 ): Promise<RutaCalculada | null> {
   if (coords.length < 2) return null;
   try {
-    const waypoints = coords.map(([lat, lng]) => `${lng},${lat}`).join(";");
-    const url = `${OSRM}/${waypoints}?overview=full&geometries=geojson&steps=true&annotations=false`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.code !== "Ok") return null;
+    const data = await pedirRuta(coords);
+    if (!data) return null;
 
     const ruta = data.routes[0];
     const puntos: Coords[] = ruta.geometry.coordinates.map(
@@ -686,8 +675,8 @@ async function obtenerRutaMulti(
       llegadaParada,
       paradaInicial,
       distancia: ruta.distance ?? acum[acum.length - 1],
-      // OSRM no informa tráfico: la única fuente es la heurística por franja (HU016)
-      duracion: (ruta.duration ?? 0) * factorTrafico(),
+      // Google y Mapbox ya incluyen el tráfico real; OSRM no, y se usa la heurística por franja (HU016)
+      duracion: data.conTrafico ? (ruta.duration ?? 0) : (ruta.duration ?? 0) * factorTrafico(),
     };
   } catch {
     return null;
@@ -841,6 +830,28 @@ interface MultiProps {
    * recoge los pedidos y toca "Iniciar entregas": se llama una vez por recorrido.
    */
   onIniciarEntregas?: () => Promise<void>;
+  /**
+   * Al recalcular la ruta en camino, si el tráfico real hace que otro orden de las
+   * entregas pendientes ahorre tiempo, el mapa las reordena y avisa al padre.
+   * `permutacion[i]`: índice (en los `stops` anteriores) de la parada que ahora va en i.
+   * `minutosDesdeAhora[i]`: minutos con tráfico desde la posición actual hasta la
+   * parada i (null en las paradas ya completadas, que no cambian de lugar).
+   * El padre debe pasar los stops en ese nuevo orden: el mapa no se reinicia.
+   * Sin este callback no se reordena (los índices de onEntregar dependen del orden).
+   */
+  onReordenar?: (permutacion: number[], minutosDesdeAhora: (number | null)[]) => void;
+}
+
+/** Reordenar solo si ahorra al menos esto frente al orden actual… */
+const AHORRO_MIN_REORDEN = 2;
+/** …y al menos esta fracción del tiempo restante. */
+const AHORRO_FRAC_REORDEN = 0.1;
+/** Como mucho un reordenamiento cada 2 minutos. */
+const INTERVALO_REORDEN_MS = 120_000;
+
+/** Clave de la geometría de las paradas (en orden): si cambia, el mapa se reinicia. */
+function claveDeStops(stops: MultiStop[]): string {
+  return stops.map((s) => s.coords.join(",")).join(";");
 }
 
 type PestanaPanel = "indicaciones" | "paradas";
@@ -874,6 +885,7 @@ export function MapaRutaMulti({
   onUbicacion,
   onEntregar,
   onIniciarEntregas,
+  onReordenar,
 }: MultiProps) {
   const raizRef = useRef<HTMLDivElement>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
@@ -891,6 +903,20 @@ export function MapaRutaMulti({
   const rutaOriginalRef = useRef<RutaCalculada | null>(null);
   const stopsRef = useRef(stops);
   stopsRef.current = stops;
+  const onReordenarRef = useRef(onReordenar);
+  onReordenarRef.current = onReordenar;
+  /** último reordenamiento por tráfico (ms) */
+  const ultimoReordenRef = useRef(0);
+  // El mapa se monta según la geometría de las paradas, no según la identidad del
+  // arreglo: un reordenamiento propio (onReordenar) no debe reiniciar la navegación.
+  const claveStops = claveDeStops(stops);
+  const claveMapaRef = useRef(claveStops);
+  const claveReordenRef = useRef<string | null>(null);
+  if (claveStops !== claveMapaRef.current && claveStops !== claveReordenRef.current) {
+    claveMapaRef.current = claveStops;
+    claveReordenRef.current = null;
+  }
+  const claveMapa = claveMapaRef.current;
   const onUbicacionRef = useRef(onUbicacion);
   onUbicacionRef.current = onUbicacion;
   // GPS
@@ -1016,8 +1042,12 @@ export function MapaRutaMulti({
 
   // ── Montar el mapa ──────────────────────────────────────────────────────────
   useEffect(() => {
+    // Las paradas se leen del ref: el efecto depende solo de claveMapa (ver arriba)
+    const stops = stopsRef.current;
     if (!contenedorRef.current || stops.length < 2) return;
     let activo = true;
+    claveReordenRef.current = null;
+    ultimoReordenRef.current = 0;
     setEstado("cargando");
     setRuta(null);
     setNavegando(false);
@@ -1121,7 +1151,7 @@ export function MapaRutaMulti({
         mapaRef.current = null;
       }
     };
-  }, [stops, callarVoz]);
+  }, [claveMapa, callarVoz]);
 
   // ── Progreso derivado de la posición del avatar ────────────────────────────
   const enCurso = navegando || llegada;
@@ -1167,6 +1197,8 @@ export function MapaRutaMulti({
     if (!L) return;
     markersRef.current.forEach((m, k) => {
       if (!stops[k]) return;
+      // Tras un reordenamiento la parada k puede ser otra: se mueve el pin a su lugar
+      m.setLatLng(stops[k].coords);
       m.setIcon(pinIcon(L, stops[k].label, varianteParada(k), seleccion === k));
       m.setZIndexOffset(seleccion === k ? 900 : 0);
     });
@@ -1659,6 +1691,12 @@ export function MapaRutaMulti({
       r.paradaInicial - 1 + r.llegadaParada.filter((pi) => pi <= posIdxRef.current).length;
     // desdeParada 0: el primer tramo lleva al restaurante (stops[0])
     const siguiente = desdeParada ?? Math.min(hechas + 1, stopsRef.current.length - 1);
+    // Rumbo a las entregas: con el tráfico real puede convenir otro orden
+    const reordenado =
+      desdeParada === undefined && siguiente >= 1
+        ? await reordenarPorTrafico(pos, siguiente)
+        : false;
+    if (rutaRef.current !== r || modoRef.current !== "gps") return;
     const destinos = stopsRef.current.slice(siguiente).map((s) => s.coords);
     const nueva = await obtenerRutaMulti([pos, ...destinos], siguiente);
     if (!nueva || modoRef.current !== "gps") return;
@@ -1672,7 +1710,66 @@ export function MapaRutaMulti({
     ultimoAnunciadoRef.current = -1;
     anunciadaARef.current.clear();
     setGps((g) => ({ estado: "ok", precision: g && "precision" in g ? g.precision : 0 }));
-    hablar(siguiente === 0 ? "Primero dirígete al restaurante" : "Ruta recalculada");
+    hablar(
+      siguiente === 0
+        ? "Primero dirígete al restaurante"
+        : reordenado
+          ? "Orden de entregas actualizado por tráfico"
+          : "Ruta recalculada",
+    );
+  }
+
+  /**
+   * Con la matriz de tiempos reales (tráfico) desde `pos` a las entregas pendientes
+   * (`stops[siguiente..]`), el ACO busca un orden mejor. Solo se aplica si ahorra
+   * ≥ AHORRO_MIN_REORDEN min y ≥ AHORRO_FRAC_REORDEN del tiempo restante.
+   * Las paradas ya completadas (y el restaurante) no cambian de índice, así que
+   * entregadasRef (por índice) sigue siendo válido. Devuelve true si reordenó.
+   */
+  async function reordenarPorTrafico(pos: Coords, siguiente: number): Promise<boolean> {
+    const actuales = stopsRef.current;
+    const pendientes = actuales.length - siguiente;
+    if (!onReordenarRef.current || pendientes < 2 || pendientes > 9) return false;
+    // Confirmación de entrega abierta o una entrega marcada más adelante: no tocar el orden
+    if (esperandoRef.current !== null) return false;
+    for (const k of entregadasRef.current) if (k >= siguiente) return false;
+    if (Date.now() - ultimoReordenRef.current < INTERVALO_REORDEN_MS) return false;
+
+    const tramo = actuales.slice(siguiente);
+    const matriz = await pedirMatrizMinutos([pos, ...tramo.map((s) => s.coords)]);
+    if (!matriz || stopsRef.current !== actuales || modoRef.current !== "gps") return false;
+
+    // Posición actual fija como inicio; el orden actual es la referencia (FIFO)
+    const res = ejecutarACO_TSP(
+      [
+        { id: "pos", lat: pos[0], lng: pos[1], label: "" },
+        ...tramo.map((s, j) => ({ id: String(j), lat: s.coords[0], lng: s.coords[1], label: "" })),
+      ],
+      {},
+      { costos: matriz.minutos },
+    );
+    if (!res || res.usaOrdenFifo || res.minutos === undefined || res.minutosFifo === undefined) {
+      return false;
+    }
+    const ahorro = res.minutosFifo - res.minutos;
+    if (ahorro < AHORRO_MIN_REORDEN || ahorro < res.minutosFifo * AHORRO_FRAC_REORDEN) return false;
+
+    const nuevoTramo = res.orden.slice(1).map((s) => Number(s.id));
+    const permutacion = [
+      ...actuales.slice(0, siguiente).map((_, i) => i),
+      ...nuevoTramo.map((j) => siguiente + j),
+    ];
+    const minutos: (number | null)[] = [
+      ...actuales.slice(0, siguiente).map(() => null),
+      ...res.etaAcumulado.slice(1),
+    ];
+    const nuevos = permutacion.map((i) => actuales[i]);
+    ultimoReordenRef.current = Date.now();
+    // El padre recibirá estos stops: su clave no debe reiniciar el mapa
+    claveReordenRef.current = claveDeStops(nuevos);
+    stopsRef.current = nuevos;
+    onReordenarRef.current(permutacion, minutos);
+    return true;
   }
 
   /**

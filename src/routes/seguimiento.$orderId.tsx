@@ -18,6 +18,9 @@ import { LogoIcon } from "../components/Logo";
 import { store } from "@/lib/store";
 import { api } from "@/lib/api";
 import { MapaRuta } from "@/components/MapaRuta";
+import { MapaEnVivo } from "@/components/MapaEnVivo";
+import { useSeguimientoVivo } from "@/lib/seguimientoVivo";
+import { haceCuanto } from "@/lib/vivo";
 import { useNegocio } from "@/lib/negocio";
 
 export const Route = createFileRoute("/seguimiento/$orderId")({
@@ -110,6 +113,8 @@ function PaginaSeguimiento() {
     retry: 1,
     enabled: !!numericId && !isNaN(numericId),
   });
+  // Repartidor en vivo, ruta restante con tráfico y llegada real (como Rappi / PedidosYa)
+  const vivo = useSeguimientoVivo(pedido, negocio.coords);
 
   if (isLoading) {
     return (
@@ -168,19 +173,24 @@ function PaginaSeguimiento() {
   const woId = `AKA-${String(pedido.Id_Pedido).padStart(4, "0")}`;
   const cancelado = pedido.Estado === "cancelado";
 
-  // Datos de presentación: distancia en línea recta y ETA aproximado (misma
-  // heurística que la vista de cliente: ~20 min desde la asignación).
-  const distanciaKm = distanciaHaversineKm(negocio.coords, coordsDestino);
+  // Con el repartidor en vivo: distancia que falta y llegada calculadas con la ruta
+  // real (tráfico). Sin señal: distancia en línea recta y la heurística de ~20 min.
+  const distanciaKm =
+    vivo.distanciaM != null
+      ? vivo.distanciaM / 1000
+      : distanciaHaversineKm(negocio.coords, coordsDestino);
   const etaMin =
-    estado === "en_camino"
-      ? Math.max(
-          1,
-          20 -
-            (pedido.Asignacion_Pedido
-              ? Math.round((Date.now() - new Date(pedido.Asignacion_Pedido).getTime()) / 60000)
-              : 0),
-        )
-      : null;
+    vivo.minutos != null && vivo.repartidor
+      ? vivo.minutos
+      : estado === "en_camino"
+        ? Math.max(
+            1,
+            20 -
+              (pedido.Asignacion_Pedido
+                ? Math.round((Date.now() - new Date(pedido.Asignacion_Pedido).getTime()) / 60000)
+                : 0),
+          )
+        : null;
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-background">
@@ -272,7 +282,8 @@ function PaginaSeguimiento() {
               </div>
               <div className="rounded-lg bg-muted px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Navigation className="h-3.5 w-3.5 flex-none" /> Distancia
+                  <Navigation className="h-3.5 w-3.5 flex-none" />{" "}
+                  {vivo.repartidor ? "Le falta" : "Distancia"}
                 </dt>
                 <dd className="mt-0.5 font-display text-2xl leading-none text-foreground">
                   {distanciaKm.toFixed(1)} km
@@ -295,14 +306,35 @@ function PaginaSeguimiento() {
             <span className="min-w-0 truncate text-sm font-medium">
               {estado === "en_camino" ? "Tu pedido va en camino" : "Destino de entrega"}
             </span>
+            {vivo.activo && (
+              <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="relative flex h-2 w-2" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-60" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-600" />
+                </span>
+                {vivo.repartidor
+                  ? `En vivo · ${haceCuanto(vivo.repartidor.actualizado)}`
+                  : "Esperando la señal del repartidor…"}
+              </span>
+            )}
           </div>
-          <MapaRuta
-            origen={negocio.direccion}
-            coordsOrigen={negocio.coords}
-            destino={pedido.Direccion_Destino}
-            coordsDestino={coordsDestino}
-            altura="var(--mapa-h)"
-          />
+          {vivo.activo ? (
+            <MapaEnVivo
+              local={negocio.coords}
+              destino={coordsDestino}
+              repartidor={vivo.repartidor}
+              ruta={vivo.ruta}
+              altura="var(--mapa-h)"
+            />
+          ) : (
+            <MapaRuta
+              origen={negocio.direccion}
+              coordsOrigen={negocio.coords}
+              destino={pedido.Direccion_Destino}
+              coordsDestino={coordsDestino}
+              altura="var(--mapa-h)"
+            />
+          )}
         </section>
 
         {/* Stepper: Recibido → En preparación → En camino → Entregado */}

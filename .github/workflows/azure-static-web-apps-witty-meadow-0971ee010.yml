@@ -34,6 +34,9 @@ jobs:
           ###### End of Repository/Build Configurations ######
         env:
           VITE_API_URL: https://ala-k-rico-go-d9fhbahzewfmb7bm.chilecentral-01.azurewebsites.net
+          # Mapa de fondo: Google si hay clave, si no Mapbox, si no CARTO (secrets opcionales)
+          VITE_MAPBOX_TOKEN: ${{ secrets.VITE_MAPBOX_TOKEN }}
+          VITE_GOOGLE_MAPS_KEY: ${{ secrets.VITE_GOOGLE_MAPS_KEY }}
 
   close_pull_request_job:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
