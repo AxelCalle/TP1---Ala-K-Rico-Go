@@ -3135,22 +3135,21 @@ function SeccionRepartidores() {
 
       {/* Tabla de repartidores (desktop lg+) */}
       <div className="mt-6 hidden overflow-x-auto rounded-xl border border-border bg-card lg:block">
-        <table className="w-full min-w-[800px] text-sm">
+        <table className="w-full table-fixed text-sm">
           <thead className="bg-secondary text-secondary-foreground">
             <tr className="text-left">
-              <Encabezado className="min-w-[12rem]">Repartidor</Encabezado>
-              <Encabezado className="w-24">DNI</Encabezado>
-              <Encabezado className="min-w-[12rem]">Correo</Encabezado>
-              <Encabezado className="w-32">Teléfono</Encabezado>
-              <Encabezado className="w-16">Zona</Encabezado>
-              <Encabezado className="w-24">Estado</Encabezado>
-              <Encabezado className="w-72">Acciones</Encabezado>
+              <Encabezado>Repartidor</Encabezado>
+              <Encabezado className="w-28">DNI</Encabezado>
+              <Encabezado>Correo</Encabezado>
+              <Encabezado className="w-28">Teléfono</Encabezado>
+              <Encabezado className="w-28">Estado</Encabezado>
+              <Encabezado className="w-40">Acciones</Encabezado>
             </tr>
           </thead>
           <tbody>
             {cargando ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center">
+                <td colSpan={6} className="px-4 py-12 text-center">
                   <Loader2
                     className="mx-auto h-5 w-5 animate-spin text-muted-foreground"
                     aria-label="Cargando repartidores"
@@ -3167,32 +3166,29 @@ function SeccionRepartidores() {
                     className={`border-t border-border ${activo ? "" : "opacity-60"}`}
                   >
                     <Celda>
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <Avatar nombre={nombre} activo={activo} />
-                        <div>
-                          <div className="font-medium leading-tight">{nombre}</div>
+                        <div className="min-w-0">
+                          <div className="truncate font-medium leading-tight" title={nombre}>{nombre}</div>
                           <div className="text-xs text-muted-foreground font-mono">
                             ID #{r.Id_Usuario}
                           </div>
                         </div>
                       </div>
                     </Celda>
-                    <Celda className="w-24 whitespace-nowrap text-muted-foreground">
+                    <Celda className="whitespace-nowrap text-muted-foreground">
                       {r.DNI_Usuario ?? "—"}
                     </Celda>
-                    <Celda className="min-w-[12rem]">
+                    <Celda>
                       <div
-                        className="max-w-[16rem] truncate text-muted-foreground"
+                        className="truncate text-muted-foreground"
                         title={r.Email_Usuario}
                       >
                         {r.Email_Usuario}
                       </div>
                     </Celda>
-                    <Celda className="w-32 whitespace-nowrap text-muted-foreground">
+                    <Celda className="whitespace-nowrap text-muted-foreground">
                       {r.Telf_Usuario ?? "—"}
-                    </Celda>
-                    <Celda>
-                      <span className="text-muted-foreground">—</span>
                     </Celda>
                     <Celda>
                       <PastillaActivo activo={activo} />
@@ -3203,27 +3199,30 @@ function SeccionRepartidores() {
                           type="button"
                           onClick={() => setEditando(r)}
                           aria-label={`Editar repartidor ${nombre}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title="Editar"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <Edit2 className="h-3.5 w-3.5" aria-hidden="true" /> Editar
+                          <Edit2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setViendoRecorrido(r)}
                           aria-label={`Ver recorrido de ${nombre}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title="Ver recorrido"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <IconoRuta className="h-3.5 w-3.5" aria-hidden="true" /> Recorrido
+                          <IconoRuta className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={() => api.toggleRepartidor(r.Id_Usuario).then(cargar)}
+                          title={activo ? "Desactivar" : "Activar"}
                           aria-label={
                             activo
                               ? `Desactivar repartidor ${nombre}`
                               : `Activar repartidor ${nombre}`
                           }
-                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             activo
                               ? "border border-destructive/40 text-destructive hover:bg-destructive/10"
                               : "border border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10"
@@ -3231,11 +3230,11 @@ function SeccionRepartidores() {
                         >
                           {activo ? (
                             <>
-                              <UserX className="h-3.5 w-3.5" aria-hidden="true" /> Desactivar
+                              <UserX className="h-4 w-4" aria-hidden="true" />
                             </>
                           ) : (
                             <>
-                              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> Activar
+                              <UserCheck className="h-4 w-4" aria-hidden="true" />
                             </>
                           )}
                         </button>
@@ -3247,7 +3246,7 @@ function SeccionRepartidores() {
             )}
             {!cargando && repartidores.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                <td colSpan={6} className="px-4 py-12 text-center text-sm text-muted-foreground">
                   Aún no hay repartidores registrados.
                 </td>
               </tr>
