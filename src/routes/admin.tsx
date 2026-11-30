@@ -2591,7 +2591,7 @@ function SeccionPedidos() {
 
       {/* Tabla (desktop lg+) */}
       <div className="mt-4 hidden overflow-x-auto rounded-xl border border-border bg-card lg:block">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full table-fixed text-sm">
           <thead className="bg-secondary text-secondary-foreground">
             <tr className="text-left">
               <Encabezado
@@ -2601,32 +2601,31 @@ function SeccionPedidos() {
               >
                 #
               </Encabezado>
-              <Encabezado className="w-28">Pedido</Encabezado>
-              <Encabezado className="min-w-[9rem]">Cliente</Encabezado>
-              <Encabezado className="w-[11rem]">Dirección</Encabezado>
-              <Encabezado className="w-[11rem]">Productos</Encabezado>
+              <Encabezado className="w-24">Pedido</Encabezado>
+              <Encabezado>Cliente y dirección</Encabezado>
+              <Encabezado className="w-36">Productos</Encabezado>
               <Encabezado
-                className="w-36"
+                className="w-32"
                 onClick={() => toggleSort("estado")}
                 sorted={sortBy === "estado" ? sortDir : null}
               >
                 Estado
               </Encabezado>
-              <Encabezado className="w-52">Repartidor</Encabezado>
+              <Encabezado className="w-36">Repartidor</Encabezado>
               <Encabezado
-                className="w-32"
+                className="w-28"
                 onClick={() => toggleSort("fecha")}
                 sorted={sortBy === "fecha" ? sortDir : null}
               >
                 Fecha
               </Encabezado>
-              <Encabezado className="w-24">Enlace</Encabezado>
+              <Encabezado className="w-[7.5rem]">Enlace</Encabezado>
             </tr>
           </thead>
           <tbody>
             {cargando ? (
               <tr>
-                <td colSpan={9} className="px-4 py-12 text-center">
+                <td colSpan={8} className="px-4 py-12 text-center">
                   <Loader2
                     className="mx-auto h-5 w-5 animate-spin text-muted-foreground"
                     aria-label="Cargando pedidos"
@@ -2635,7 +2634,7 @@ function SeccionPedidos() {
               </tr>
             ) : pedidosFiltrados.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted-foreground">
                   {filtro === "activos"
                     ? "No hay pedidos activos en este momento."
                     : "No hay pedidos en esta categoría."}
@@ -2655,28 +2654,26 @@ function SeccionPedidos() {
                         {(page - 1) * pageSize + idx + 1}
                       </span>
                     </Celda>
-                    <Celda className="w-28">
-                      <span className="font-mono text-xs text-muted-foreground">
+                    <Celda>
+                      <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                         AKA-{String(p.Id_Pedido).padStart(4, "0")}
                       </span>
                     </Celda>
-                    <Celda className="min-w-[9rem]">
-                      <div className="font-medium">
+                    <Celda>
+                      <div className="truncate font-medium" title={`${p.Nombre_Cliente} ${p.Apellido_Cliente}`}>
                         {p.Nombre_Cliente} {p.Apellido_Cliente}
                       </div>
-                    </Celda>
-                    <Celda className="w-[11rem]">
                       <div
-                        className="max-w-[11rem] truncate text-xs text-muted-foreground"
+                        className="truncate text-xs text-muted-foreground"
                         title={p.Direccion_Destino ?? undefined}
                       >
                         {p.Direccion_Destino}
                       </div>
                     </Celda>
-                    <Celda className="w-[11rem]">
+                    <Celda>
                       <ResumenProductos raw={p.Productos} />
                     </Celda>
-                    <Celda className="w-36">
+                    <Celda>
                       {completado ? (
                         renderBadgeCompletado(p.Estado)
                       ) : (
@@ -2686,14 +2683,14 @@ function SeccionPedidos() {
                         />
                       )}
                     </Celda>
-                    <Celda className="w-52">
+                    <Celda>
                       {completado ? (
                         <span className="text-xs text-muted-foreground">{nombreRepartidor(p)}</span>
                       ) : (
                         renderSelectRepartidor(p)
                       )}
                     </Celda>
-                    <Celda className="w-32 whitespace-nowrap text-xs text-muted-foreground">
+                    <Celda className="text-xs text-muted-foreground">
                       {fechaStr}
                     </Celda>
                     <Celda>
@@ -2701,16 +2698,16 @@ function SeccionPedidos() {
                         type="button"
                         onClick={() => copiarSeguimiento(p.Id_Pedido)}
                         aria-label={`Copiar enlace de seguimiento del pedido ${p.Id_Pedido}`}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2.5 py-1.5 text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title={copiado === p.Id_Pedido ? "Copiado" : "Copiar enlace de seguimiento"}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {copiado === p.Id_Pedido ? (
                           <>
-                            <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />{" "}
-                            Copiado
+                            <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
                           </>
                         ) : (
                           <>
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copiar
+                            <Copy className="h-4 w-4" aria-hidden="true" />
                           </>
                         )}
                       </button>
@@ -2719,9 +2716,10 @@ function SeccionPedidos() {
                           type="button"
                           onClick={() => setRecorridoDe(p)}
                           aria-label={`Ver recorrido del pedido ${p.Id_Pedido}`}
-                          className="ml-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2.5 py-1.5 text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title="Ver recorrido"
+                          className="ml-1.5 inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-xs font-medium transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" /> Recorrido
+                          <RouteIcon className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
                     </Celda>
