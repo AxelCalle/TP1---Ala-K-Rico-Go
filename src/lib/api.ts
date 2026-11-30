@@ -774,6 +774,14 @@ export const api = {
     );
   },
 
+  /** Tiempos de viaje (segundos) entre todos los pares de puntos "lng,lat;…" (2 a 10). */
+  async matrizTiempos(puntos: string): Promise<import("./rutas").RespuestaMatriz> {
+    return solicitar<import("./rutas").RespuestaMatriz>(
+      `/api/rutas/matriz?puntos=${encodeURIComponent(puntos)}`,
+      { headers: cabeceraAuth() },
+    );
+  },
+
   // ── Configuración del negocio (ubicación del local, cobertura) ────────────
   async obtenerNegocio(): Promise<NegocioApi> {
     return solicitar<NegocioApi>("/api/config/negocio");

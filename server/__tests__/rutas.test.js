@@ -16,6 +16,9 @@ const {
   calleDeInstruccion,
   salidaRotonda,
   _limpiarCache,
+  calcularMatriz,
+  parsearPuntosMatriz,
+  INALCANZABLE,
 } = await import("../lib/rutas.js");
 
 // Respuesta de OSRM
@@ -312,5 +315,129 @@ describe("GET /api/rutas", () => {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(r.status, 502);
+  });
+});
+
+describe("calcularMatriz (tiempos de viaje para reordenar entregas)", () => {
+  const OSRM_TABLA = () => ({
+    code: "Ok",
+    durations: [
+      [0, 300, null],
+      [310, 0, 200],
+      [400, 210, 0],
+    ],
+  });
+
+  it("con clave usa Google computeRouteMatrix con tráfico; índices 0 omitidos y pares sin ruta", async () => {
+    respuestas.push({
+      body: [
+        { destinationIndex: 1, duration: "120s", condition: "ROUTE_EXISTS" },
+        { destinationIndex: 2, duration: "500s", condition: "ROUTE_EXISTS" },
+        { originIndex: 1, duration: "130s", condition: "ROUTE_EXISTS" },
+        { originIndex: 1, destinationIndex: 2, condition: "ROUTE_NOT_FOUND" },
+        { originIndex: 2, duration: "510s", condition: "ROUTE_EXISTS" },
+        { originIndex: 2, destinationIndex: 1, duration: "90s", condition: "ROUTE_EXISTS" },
+      ],
+    });
+    const r = await calcularMatriz(P, { clave: "AIza-prueba", token: "" });
+    assert.equal(r.fuente, "google");
+    assert.equal(r.conTrafico, true);
+    assert.deepEqual(r.duraciones, [
+      [0, 120, 500],
+      [130, 0, INALCANZABLE],
+      [510, 90, 0],
+    ]);
+    const { url, opts } = llamadas[0];
+    assert.equal(url, "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix");
+    assert.equal(opts.headers["X-Goog-Api-Key"], "AIza-prueba");
+    const cuerpo = JSON.parse(opts.body);
+    assert.equal(cuerpo.routingPreference, "TRAFFIC_AWARE");
+    assert.equal(cuerpo.origins.length, 3);
+    assert.deepEqual(cuerpo.origins[0].waypoint.location.latLng, {
+      latitude: -12.1555,
+      longitude: -76.9715,
+    });
+  });
+
+  it("si Google falla usa Mapbox driving-traffic con annotations=duration", async () => {
+    respuestas.push(new Error("caído"), { body: OSRM_TABLA() });
+    const r = await calcularMatriz(P, { clave: "AIza-prueba", token: "pk.prueba" });
+    assert.equal(r.fuente, "mapbox");
+    assert.equal(r.conTrafico, true);
+    assert.equal(r.duraciones[0][2], INALCANZABLE); // null → inalcanzable
+    assert.match(llamadas[1].url, /directions-matrix\/v1\/mapbox\/driving-traffic\//);
+    assert.match(llamadas[1].url, /annotations=duration/);
+  });
+
+  it("sin claves (o si todo lo demás falla) usa OSRM table, sin tráfico", async () => {
+    respuestas.push({ ok: false, status: 429, body: {} }, { body: OSRM_TABLA() });
+    const r = await calcularMatriz(P, { clave: "", token: "pk.prueba" });
+    assert.equal(r.fuente, "osrm");
+    assert.equal(r.conTrafico, false);
+    assert.match(llamadas[1].url, /^https:\/\/router\.project-osrm\.org\/table\/v1\/driving\//);
+    assert.deepEqual(r.duraciones[1], [310, 0, 200]);
+  });
+
+  it("matriz con forma incorrecta se descarta; si nadie responde → null", async () => {
+    respuestas.push({ body: { code: "Ok", durations: [[0, 1]] } });
+    assert.equal(await calcularMatriz(P, { clave: "", token: "" }), null);
+  });
+
+  it("parsearPuntosMatriz limita a 10 puntos", () => {
+    const once = Array.from({ length: 11 }, (_, i) => `-77.${i},-12`).join(";");
+    assert.match(parsearPuntosMatriz(once).error, /Máximo 10/);
+    assert.equal(parsearPuntosMatriz("-77,-12;-77.1,-12.1").puntos.length, 2);
+  });
+});
+
+describe("GET /api/rutas/matriz", () => {
+  let servidor;
+  let base;
+  before(async () => {
+    const { default: express } = await import("express");
+    const { default: rutas } = await import("../routes/rutas.js");
+    const app = express();
+    app.use("/api/rutas", rutas);
+    await new Promise((r) => {
+      servidor = app.listen(0, "127.0.0.1", r);
+    });
+    base = `http://127.0.0.1:${servidor.address().port}/api/rutas/matriz`;
+  });
+  after(() => servidor.close());
+  const token = jwt.sign({ id: 3, email: "r@x.pe", role: "driver" }, process.env.JWT_SECRET, {
+    algorithm: "HS256",
+  });
+  const auth = { headers: { Authorization: `Bearer ${token}` } };
+
+  it("sin sesión → 401", async () => {
+    assert.equal((await fetch(`${base}?puntos=-77,-12;-77.1,-12.1`)).status, 401);
+  });
+  it("puntos inválidos → 400", async () => {
+    assert.equal((await fetch(`${base}?puntos=-77,-12`, auth)).status, 400);
+  });
+  it("con sesión devuelve duraciones (OSRM sin claves)", async () => {
+    respuestas.push({
+      body: {
+        code: "Ok",
+        durations: [
+          [0, 60],
+          [70, 0],
+        ],
+      },
+    });
+    const r = await fetch(`${base}?puntos=-77,-12;-77.1,-12.1`, auth);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), {
+      duraciones: [
+        [0, 60],
+        [70, 0],
+      ],
+      fuente: "osrm",
+      conTrafico: false,
+    });
+  });
+  it("si no hay proveedor → 502", async () => {
+    respuestas.push(new Error("caído"));
+    assert.equal((await fetch(`${base}?puntos=-77,-12;-77.1,-12.1`, auth)).status, 502);
   });
 });

@@ -56,6 +56,8 @@ function PaginaRepartidor() {
   const [cargando, setCargando] = useState(true);
   const [tspResult, setTspResult] = useState<TSPResult | null>(null);
   const [tspRunning, setTspRunning] = useState(false);
+  /** Aviso cuando la navegación reordenó las entregas por el tráfico real */
+  const [ordenPorTrafico, setOrdenPorTrafico] = useState(false);
   const [historialExpandido, setHistorialExpandido] = useState(false);
 
   useEffect(() => {
@@ -133,6 +135,36 @@ function PaginaRepartidor() {
   );
 
   mapaStopsRef.current = mapaStops;
+
+  // La navegación encontró un orden más rápido con el tráfico real: la lista, los
+  // números de parada y los ETA pasan al nuevo orden (el mapa no se reinicia).
+  const reordenarPorTrafico = useCallback(
+    (permutacion: number[], minutosDesdeAhora: (number | null)[]) => {
+      setTspResult((prev) => {
+        if (!prev || permutacion.length !== prev.orden.length) return prev;
+        // ETA de la última parada completada + minutos reales desde la posición actual
+        const primeraPendiente = minutosDesdeAhora.findIndex((m) => m !== null);
+        const base = primeraPendiente > 0 ? (prev.etaAcumulado[primeraPendiente - 1] ?? 0) : 0;
+        const etaAcumulado = permutacion.map((i, k) => {
+          const m = minutosDesdeAhora[k];
+          return m === null || m === undefined ? prev.etaAcumulado[i] : base + Math.round(m);
+        });
+        return {
+          ...prev,
+          orden: permutacion.map((i) => prev.orden[i]),
+          etaAcumulado,
+          etaMin: etaAcumulado[etaAcumulado.length - 1] ?? prev.etaMin,
+        };
+      });
+      setOrdenPorTrafico(true);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!ordenPorTrafico) return;
+    const t = setTimeout(() => setOrdenPorTrafico(false), 8000);
+    return () => clearTimeout(t);
+  }, [ordenPorTrafico]);
   const pedidosRef = useRef(pedidos);
   pedidosRef.current = pedidos;
 
@@ -335,7 +367,17 @@ function PaginaRepartidor() {
                 onUbicacion={enviarUbicacion}
                 onEntregar={entregarDesdeRuta}
                 onIniciarEntregas={iniciarEntregas}
+                onReordenar={reordenarPorTrafico}
               />
+              {ordenPorTrafico && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900"
+                >
+                  Orden actualizado por tráfico: las entregas pendientes se reordenaron para llegar
+                  antes.
+                </p>
+              )}
               <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                 <MapPin className="mt-px h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
                 Toca un pin o una parada para ver el pedido. «Navegar con GPS» usa la ubicación de

@@ -281,3 +281,112 @@ export async function calcularRuta(
 export function _limpiarCache() {
   cache.clear();
 }
+
+// ─── Matriz de tiempos de viaje (para reordenar entregas con tráfico real) ───
+//   1. Google Routes computeRouteMatrix con tráfico   (GOOGLE_MAPS_API_KEY)
+//   2. Mapbox Matrix driving-traffic (máx. 10 puntos)  (MAPBOX_TOKEN)
+//   3. OSRM table, sin tráfico
+const GOOGLE_MATRIZ = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix";
+const MAPBOX_MATRIZ = "https://api.mapbox.com/directions-matrix/v1/mapbox/driving-traffic";
+const OSRM_MATRIZ = "https://router.project-osrm.org/table/v1/driving";
+export const MAX_PUNTOS_MATRIZ = 10;
+/** Segundos que se ponen a un par sin ruta: el ACO lo evita sin romper las sumas. */
+export const INALCANZABLE = 999_999;
+
+/** Igual que parsearPuntos, pero con el límite de la matriz (2 a 10 puntos). */
+export function parsearPuntosMatriz(texto) {
+  const p = parsearPuntos(texto);
+  if (p.error) return p;
+  if (p.puntos.length > MAX_PUNTOS_MATRIZ) {
+    return { error: `Máximo ${MAX_PUNTOS_MATRIZ} puntos por matriz.` };
+  }
+  return p;
+}
+
+/** Celda numérica válida o INALCANZABLE; la diagonal siempre es 0. */
+const celda = (v, i, j) => (i === j ? 0 : Number.isFinite(v) && v >= 0 ? v : INALCANZABLE);
+
+/** durations n×n de Mapbox/OSRM → matriz limpia, o null si la forma no cuadra. */
+export function normalizarMatriz(datos, n) {
+  const d = datos?.durations;
+  if (datos?.code !== "Ok" || !Array.isArray(d) || d.length !== n) return null;
+  if (!d.every((fila) => Array.isArray(fila) && fila.length === n)) return null;
+  return d.map((fila, i) => fila.map((v, j) => celda(v, i, j)));
+}
+
+/** Elementos de computeRouteMatrix → matriz n×n (los que faltan quedan INALCANZABLE). */
+export function normalizarMatrizGoogle(datos, n) {
+  if (!Array.isArray(datos) || !datos.length) return null;
+  const m = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 0 : INALCANZABLE)),
+  );
+  let alguno = false;
+  for (const e of datos) {
+    const i = e?.originIndex ?? 0; // Google omite los índices 0 (proto3)
+    const j = e?.destinationIndex ?? 0;
+    if (i >= n || j >= n || i === j) continue;
+    if (e.condition && e.condition !== "ROUTE_EXISTS") continue;
+    if (e.status?.code) continue; // error en ese par
+    const s = segundos(e.duration);
+    if (typeof e.duration === "string") {
+      m[i][j] = s;
+      alguno = true;
+    }
+  }
+  return alguno ? m : null;
+}
+
+/**
+ * Matriz de duraciones (segundos) entre todos los pares de puntos.
+ * Devuelve { duraciones, fuente, conTrafico } o null si ningún proveedor respondió.
+ */
+export async function calcularMatriz(
+  puntos,
+  { clave = process.env.GOOGLE_MAPS_API_KEY, token = process.env.MAPBOX_TOKEN } = {},
+) {
+  const n = puntos.length;
+  const coords = puntos.map((p) => p.join(",")).join(";");
+
+  if (clave) {
+    try {
+      const wp = puntos.map((p) => ({ waypoint: punto(p) }));
+      const m = normalizarMatrizGoogle(
+        await pedir(GOOGLE_MATRIZ, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": clave,
+            "X-Goog-FieldMask": "originIndex,destinationIndex,duration,condition,status",
+          },
+          body: JSON.stringify({
+            origins: wp,
+            destinations: wp,
+            travelMode: "DRIVE",
+            routingPreference: "TRAFFIC_AWARE",
+          }),
+        }),
+        n,
+      );
+      if (m) return { duraciones: m, fuente: "google", conTrafico: true };
+    } catch (err) {
+      console.warn("Google Route Matrix no respondió, se usa el respaldo:", err.message);
+    }
+  }
+  if (token && n <= MAX_PUNTOS_MATRIZ) {
+    try {
+      const qs = new URLSearchParams({ annotations: "duration", access_token: token });
+      const m = normalizarMatriz(await pedir(`${MAPBOX_MATRIZ}/${coords}?${qs}`), n);
+      if (m) return { duraciones: m, fuente: "mapbox", conTrafico: true };
+    } catch (err) {
+      // Sin exponer la URL (lleva el token)
+      console.warn("Mapbox Matrix no respondió, se usa OSRM:", err.message);
+    }
+  }
+  try {
+    const m = normalizarMatriz(await pedir(`${OSRM_MATRIZ}/${coords}?annotations=duration`), n);
+    if (m) return { duraciones: m, fuente: "osrm", conTrafico: false };
+  } catch (err) {
+    console.warn("OSRM table no respondió:", err.message);
+  }
+  return null;
+}
