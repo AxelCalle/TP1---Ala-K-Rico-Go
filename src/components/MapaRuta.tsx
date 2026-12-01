@@ -33,6 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { ejecutarACO_TSP, factorTrafico } from "@/lib/aco";
+import { modoDemo } from "@/lib/demo";
 import { pedirMatrizMinutos, pedirRuta } from "@/lib/rutas";
 import {
   PRECISION_LIMITADA_M,
@@ -1264,6 +1265,9 @@ export function MapaRutaMulti({
   }, [estado]);
 
   // ── Animación del avatar a lo largo de la ruta ─────────────────────────────
+  // «Simular» solo en modo demostración (?demo=1): exposiciones y CP093
+  const [demo] = useState(modoDemo);
+
   function iniciarSimulacion() {
     const mapa = mapaRef.current;
     if (!rutaOriginalRef.current || !avatarRef.current || !mapa) return;
@@ -2279,7 +2283,9 @@ export function MapaRutaMulti({
 
           {/* Inicio: navegación real con GPS o simulación (demostraciones) */}
           {ruta && !navegando && (
-            <div className="grid shrink-0 grid-cols-[1.4fr_1fr] gap-2 px-4 pb-3 lg:pt-3">
+            <div
+              className={`grid shrink-0 gap-2 px-4 pb-3 lg:pt-3 ${demo ? "grid-cols-[1.4fr_1fr]" : "grid-cols-1"}`}
+            >
               <button
                 type="button"
                 onClick={iniciarGps}
@@ -2288,6 +2294,7 @@ export function MapaRutaMulti({
                 <LocateFixed className="h-4 w-4 shrink-0" aria-hidden="true" />
                 Navegar con GPS
               </button>
+              {demo && (
               <button
                 type="button"
                 onClick={iniciarSimulacion}
@@ -2297,6 +2304,7 @@ export function MapaRutaMulti({
                 <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {llegada && modo === "simulacion" ? "Repetir" : "Simular"}
               </button>
+              )}
             </div>
           )}
 
