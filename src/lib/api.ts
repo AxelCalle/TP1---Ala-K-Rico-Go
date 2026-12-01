@@ -5,7 +5,7 @@
  * Si no hay backend disponible (ErrorRed), la capa de login cae al mock store.
  */
 
-const URL_API: string = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
+export const URL_API: string = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 
 const CLAVE_TOKEN = "akr-jwt-token";
 

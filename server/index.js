@@ -17,6 +17,7 @@ import reportesRoutes      from './routes/reportes.js';
 import configRoutes        from './routes/config.js';
 import rutasRoutes         from './routes/rutas.js';
 import alertasRoutes       from './routes/alertas.js';
+import mapaRoutes          from './routes/mapa.js';
 import { registrarAuditoria } from './middleware/auditoria.js';
 import { getPool } from './db.js';
 import { ejecutarAnalisisRetrasos } from './routes/reportes.js';
@@ -65,6 +66,17 @@ app.use(helmet());
 
 // Permite que el frontend cargue recursos de geocache/mapa desde otro origen
 app.use('/api/geocache', helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
+// Mosaicos del mapa (proxy de Mapbox: el token no sale del servidor). Son imágenes
+// públicas (<img>, sin Origin): van antes de CORS, del límite general y del no-store,
+// porque un mapa pide decenas de mosaicos y conviene cachearlos. Tiene su propio límite.
+const limiterMapa = rateLimit({
+  windowMs: 60 * 1000,
+  max: 900,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/mapa', limiterMapa, mapaRoutes);
 
 const ALLOWED_ORIGINS = [
   'http://localhost:8081',
