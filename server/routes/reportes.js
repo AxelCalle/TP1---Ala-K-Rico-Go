@@ -235,20 +235,15 @@ router.get('/zonas', soloAdmin, async (req, res) => {
 
 // GET /api/reportes/piloto  — comparativa FIFO vs ACO (tesis)
 //
-// Ambas fases se calculan desde AKR_Pedidos (pedidos entregados):
-// FIFO = fase AS-IS del piloto, con despacho manual por orden de llegada:
-//        pedidos creados desde PILOTO_INICIO_FIFO y antes de PILOTO_INICIO_ACO.
-// ACO  = fase TO-BE con ACO-DeliRoute: pedidos creados desde PILOTO_INICIO_ACO
-//        y antes de PILOTO_FIN (exclusivo), para no mezclar pedidos de prueba posteriores.
-// TPE  = minutos desde el registro del pedido hasta la confirmación de entrega.
-const PILOTO_INICIO_FIFO = process.env.PILOTO_INICIO_FIFO || '2026-06-01';
-const PILOTO_INICIO_ACO  = process.env.PILOTO_INICIO_ACO  || '2026-06-26';
-const PILOTO_FIN         = process.env.PILOTO_FIN         || '2026-07-11';
+// Ambas fases se calculan con los 90 pedidos entregados del piloto (Tabla A.1 del paper),
+// identificados por la marca de fase que llevan en Productos ("_fase": "FIFO" | "ACO").
+// Así la comparación no se mezcla con pedidos de prueba creados en las mismas fechas.
+// TPE = minutos desde el registro del pedido hasta la confirmación de entrega.
+const PILOTO_INICIO_ACO = process.env.PILOTO_INICIO_ACO || '2026-06-26';
 
-async function metricasFase(pool, desde, hasta) {
+async function metricasFase(pool, fase) {
   const r = await pool.request()
-    .input('desde', sql.Date, desde)
-    .input('hasta', sql.Date, hasta)
+    .input('marca', sql.NVarChar(40), `%"_fase": "${fase}"%`)
     .query(`
       SELECT
         COUNT(*)                                                                           AS n,
@@ -263,8 +258,7 @@ async function metricasFase(pool, desde, hasta) {
       WHERE Estado        = 'entregado'
         AND Entrega_Pedido IS NOT NULL
         AND Creacion_Pedido IS NOT NULL
-        AND Creacion_Pedido >= @desde
-        AND Creacion_Pedido <  @hasta
+        AND Productos LIKE @marca
     `);
   const m = r.recordset[0];
   return {
@@ -279,8 +273,8 @@ async function metricasFase(pool, desde, hasta) {
 router.get('/piloto', soloAdmin, async (req, res) => {
   try {
     const pool = await getPool();
-    const fifo = await metricasFase(pool, PILOTO_INICIO_FIFO, PILOTO_INICIO_ACO);
-    const aco  = await metricasFase(pool, PILOTO_INICIO_ACO, PILOTO_FIN);
+    const fifo = await metricasFase(pool, 'FIFO');
+    const aco  = await metricasFase(pool, 'ACO');
     const ambos = fifo.tpe_promedio != null && aco.tpe_promedio != null;
 
     return res.json({
