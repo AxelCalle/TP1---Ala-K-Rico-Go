@@ -16,6 +16,7 @@ import { BotonSeguridad } from "../components/LlavesAcceso";
 import { store, useStore } from "@/lib/store";
 import { ESTADO_PEDIDO_ES } from "@/lib/constants";
 import { useNegocio } from "@/lib/negocio";
+import { modoDemo } from "@/lib/demo";
 import { ejecutarACO_TSP, type Stop, type TSPResult } from "@/lib/aco";
 import { MapaRutaMulti, type MultiStop } from "@/components/MapaRuta";
 import { api, type AcoConfigApi, type PedidoApi } from "@/lib/api";
@@ -381,7 +382,7 @@ function PaginaRepartidor() {
               <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                 <MapPin className="mt-px h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
                 Toca un pin o una parada para ver el pedido. «Navegar con GPS» usa la ubicación de
-                tu celular; «Simular» recorre la ruta automáticamente (demostración).
+                tu celular{modoDemo() ? "; «Simular» recorre la ruta automáticamente (demostración)" : ""}.
               </p>
             </>
           ) : tspRunning ? (
